@@ -1,8 +1,9 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
 
+from .adapters.aquaco import AquaCoAdapter
 from .adapters.base import BillerAdapter
 from .adapters.electroco import ElectroCoAdapter
 from .adapters.electroco_v2 import ElectroCoV2Adapter
@@ -47,5 +48,7 @@ class BillerAdapterFactory:
 
         if adapter in {"topupnet", "topupnet_async"}:
             return TopUpNetAdapter(base_url=cfg.base_url, timeout_seconds=cfg.timeout_seconds)
+        if adapter in {"aquaco", "aquaco_xml"}:
+            return AquaCoAdapter(base_url=cfg.base_url, timeout_seconds=cfg.timeout_seconds)
 
         raise KeyError(f"Unknown adapter type '{cfg.adapter}' for biller '{name}'")
