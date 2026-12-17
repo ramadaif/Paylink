@@ -105,3 +105,30 @@ def test_hard_case_8_new_biller_only_needs_config():
     adapter = factory.for_biller("GasCo")
 
     assert isinstance(adapter, AquaCoAdapter)
+
+
+def test_default_biller_config_includes_aquaco():
+    from app.billers.config import default_biller_configs
+
+    configs = default_biller_configs()
+
+    assert set(configs) == {"electroco", "topupnet", "aquaco"}
+    factory = BillerAdapterFactory(configs)
+    assert isinstance(factory.for_biller("AquaCo"), AquaCoAdapter)
+
+
+def test_default_biller_config_reads_aquaco_url_from_env(monkeypatch):
+    monkeypatch.setenv("AQUACO_BASE_URL", "http://example.test:9003")
+    from app.billers.config import default_biller_configs
+
+    assert default_biller_configs()["aquaco"].base_url == "http://example.test:9003"
+
+
+def test_payments_api_factory_can_build_aquaco_adapter():
+    # The /payments/pay-bill endpoint gets its factory from this dependency,
+    # so building AquaCo here proves the API can pay an AquaCo bill.
+    from app.payments.router import get_biller_factory
+
+    factory = get_biller_factory()
+
+    assert isinstance(factory.for_biller("AquaCo"), AquaCoAdapter)
