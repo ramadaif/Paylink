@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-import os
 from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
-from app.billers.factory import BillerAdapterFactory, BillerConfig
+from app.billers.config import default_biller_configs
+from app.billers.factory import BillerAdapterFactory
 from app.billers.store import BillerCatalogStore, get_catalog_store
 
 from .service import PaymentProcessingError, PaymentService
@@ -35,16 +35,7 @@ class PayBillResponse(BaseModel):
 
 
 def get_biller_factory() -> BillerAdapterFactory:
-    # Simple default config. Can be moved to env/config later.
-    electroco_url = os.getenv("ELECTROCO_BASE_URL", "http://electroco-mock:9001")
-    topupnet_url = os.getenv("TOPUPNET_BASE_URL", "http://topupnet-mock:9002")
-    timeout = float(os.getenv("BILLER_TIMEOUT_SECONDS", "10"))
-    return BillerAdapterFactory(
-        {
-            "electroco": BillerConfig(name="electroco", adapter="electroco", base_url=electroco_url, timeout_seconds=timeout),
-            "topupnet": BillerConfig(name="topupnet", adapter="topupnet", base_url=topupnet_url, timeout_seconds=timeout),
-        }
-    )
+    return BillerAdapterFactory(default_biller_configs())
 
 
 @router.post("/payments/pay-bill", response_model=PayBillResponse)
