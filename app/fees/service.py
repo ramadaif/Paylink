@@ -1,4 +1,5 @@
-from __future__ import annotations
+from datetime import date
+from decimal import Decimal
 
 from datetime import date
 from decimal import Decimal
@@ -7,6 +8,14 @@ from app.fees import config
 from app.fees.strategies import FeeStrategy, FixedFee, PercentageFee, TieredFee
 
 # Fee rules (section 2.6 of the brief). All money is Decimal, never float.
+from app.fees import config
+from app.fees.strategies import (
+    FeeStrategy,
+    FixedFee,
+    PercentageFee,
+    TieredFee,
+)
+
 STRATEGIES: dict[str, FeeStrategy] = {
     "electricity": FixedFee(),
     "water": FixedFee(),

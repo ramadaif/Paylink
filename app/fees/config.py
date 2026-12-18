@@ -23,3 +23,14 @@ VELOCITY_BLOCK_MINUTES = 10
 BILLER_TIMEOUT_SECONDS = 10
 REQUERY_SCHEDULE_SECONDS = (60, 300, 900)
 NOTIFICATION_MAX_RETRIES = 3
+PROMOTION = {
+    "biller": None,
+    "start": None,
+    "end": None
+}
+
+BILLER_CATEGORIES = {
+    "electroco": "electricity",
+    "aquaco": "water",
+    "topupnet": "mobile"
+}

@@ -1,4 +1,4 @@
-services:
+﻿services:
   db:
     image: postgres:16
     environment:
@@ -7,25 +7,23 @@ services:
       POSTGRES_DB: paylink
     ports:
       - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U paylink"]
       interval: 5s
       timeout: 5s
       retries: 10
 
-  electroco-mock:
-    build: .
-    command: ["uvicorn", "mocks.electroco.main:app", "--host", "0.0.0.0", "--port", "9001"]
+  rabbitmq:
+    image: rabbitmq:3-alpine
     ports:
-      - "9001:9001"
-    environment:
-      ELECTROCO_DELAY_SECONDS: "0"
-
-  topupnet-mock:
-    build: .
-    command: ["uvicorn", "mocks.topupnet.main:app", "--host", "0.0.0.0", "--port", "9002"]
-    ports:
-      - "9002:9002"
+      - "5672:5672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   app:
     build: .
@@ -33,11 +31,13 @@ services:
       - "8000:8000"
     environment:
       DATABASE_URL: postgresql://paylink:paylink_dev@db:5432/paylink
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
       ELECTROCO_BASE_URL: http://electroco-mock:9001
       TOPUPNET_BASE_URL: http://topupnet-mock:9002
-      ELECTROCO_SECRET: dev-secret
-      TOPUPNET_CALLBACK_SECRET: dev-callback-secret
+      AQUACO_BASE_URL: http://aquaco-mock:9003
       BILLER_TIMEOUT_SECONDS: "10"
+      # Set to true to demo hard case 5.
+      SMS_PROVIDER_DOWN: ${SMS_PROVIDER_DOWN:-false}
     depends_on:
       db:
         condition: service_healthy
@@ -45,3 +45,88 @@ services:
         condition: service_started
       topupnet-mock:
         condition: service_started
+      aquaco-mock:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  electroco-mock:
+    build: .
+    command:
+      [
+        "uvicorn",
+        "mocks.electroco.app:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "9001",
+      ]
+    ports:
+      - "9001:9001"
+    environment:
+      # Set to 12 to demo hard case 2 (ElectroCo 12s timeout -> payment becomes Unknown).
+      ELECTROCO_DELAY_SECONDS: "0"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:9001/health')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  topupnet-mock:
+    build: .
+    command:
+      ["uvicorn", "mocks.topupnet.app:app", "--host", "0.0.0.0", "--port", "9002"]
+    ports:
+      - "9002:9002"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:9002/health')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  aquaco-mock:
+    build: .
+    command:
+      ["uvicorn", "mocks.aquaco.app:app", "--host", "0.0.0.0", "--port", "9003"]
+    ports:
+      - "9003:9003"
+    environment:
+      # AquaCo replies in 2-4 seconds by default; fixed at 2s for the demo.
+      AQUACO_DELAY_SECONDS: "2"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:9003/health')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:

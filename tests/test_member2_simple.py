@@ -1,12 +1,26 @@
 from decimal import Decimal
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.billers import reset_biller_store
-from app.main import app
-from app.payments import get_payment_store, pay_bill, reset_payment_store
-from app.reconciliation import run_reconciliation
+from app.billers.billers import reset_biller_store
+from app.billers.billers import router as billers_router
+from app.payments.payments import (
+    get_payment_store,
+    pay_bill,
+    reset_payment_store,
+)
+from app.payments.payments import router as payments_router
+from app.reconciliation.reconciliation import router as reconciliation_router
+from app.reconciliation.reconciliation import run_reconciliation
+
+# Member 2's standalone implementation is kept alongside the canonical app;
+# mount its routers on a dedicated app so both test suites stay independent.
+app = FastAPI()
+app.include_router(billers_router)
+app.include_router(payments_router)
+app.include_router(reconciliation_router)
 
 
 @pytest.fixture(autouse=True)
