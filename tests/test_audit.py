@@ -80,7 +80,7 @@ def test_api_payment_flow_is_fully_audited():
         json={"account_id": acc, "biller_id": "electro", "amount": "350.00", "fee": "2.50"},
         headers={"Idempotency-Key": "k1"},
     )
-    log = client.get("/support/audit").json()
+    log = client.get("/support/audit", headers={"X-User-Role": "support"}).json()
     money = [r["action"] for r in log if r["action"] in {"TOPUP", "HOLD", "CAPTURE"}]
     assert money == ["TOPUP", "HOLD", "CAPTURE"]
     assert all(r["actor"] and r["reason"] and r["at"] for r in log)

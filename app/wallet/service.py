@@ -9,6 +9,7 @@ TOPUP = "TOPUP"
 HOLD = "HOLD"
 RELEASE = "RELEASE"
 CAPTURE = "CAPTURE"
+REFUND = "REFUND"
 
 
 class InsufficientFunds(Exception):
@@ -18,7 +19,7 @@ class InsufficientFunds(Exception):
 @dataclass(frozen=True)
 class LedgerEntry:
     wallet_id: int
-    type: str  # TOPUP / HOLD / RELEASE / CAPTURE
+    type: str  # TOPUP / HOLD / RELEASE / CAPTURE / REFUND
     available_delta: Decimal
     held_delta: Decimal
     payment_id: str | None = None
@@ -95,3 +96,19 @@ class WalletService:
                     "system",
                     reason,
                 )
+
+    def refund(
+        self,
+        w: int,
+        payment_id: str,
+        amount: Decimal,
+        actor: str = "support",
+        reason: str = "refund approved",
+    ):
+        """US-28: approved refund credits the customer wallet."""
+        with self._lock:
+            self._add(
+                LedgerEntry(w, REFUND, amount, Decimal("0.00"), payment_id),
+                actor,
+                reason,
+            )

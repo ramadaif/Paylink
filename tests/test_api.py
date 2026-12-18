@@ -6,6 +6,9 @@ from app.main import app
 
 client = TestClient(app)
 
+SUPPORT = {"X-User-Role": "support"}
+ADMIN = {"X-User-Role": "admin"}
+
 
 @pytest.fixture(autouse=True)
 def fresh_state():
@@ -51,7 +54,7 @@ def test_topup_updates_balance_and_transactions():
 
 def test_verify_account():
     acc = new_account()
-    r = client.post(f"/accounts/{acc}/verify")
+    r = client.post(f"/accounts/{acc}/verify", headers=ADMIN)
     assert r.json()["verification_level"] == "verified"
 
 
@@ -104,19 +107,21 @@ def test_insufficient_funds_is_rejected():
 
 def test_support_can_block_and_unblock_account():
     acc = new_account()
-    client.post(f"/support/accounts/{acc}/block", json={"reason": "suspicious"})
+    client.post(
+        f"/support/accounts/{acc}/block", json={"reason": "suspicious"}, headers=SUPPORT
+    )
     blocked = pay(acc, key="a").json()
     assert blocked["state"] == "Rejected"
     assert blocked["reason"] == "ACCOUNT_BLOCKED"
 
-    client.post(f"/support/accounts/{acc}/unblock")
+    client.post(f"/support/accounts/{acc}/unblock", headers=SUPPORT)
     assert pay(acc, key="b").json()["state"] == "Completed"
 
 
 def test_support_can_see_full_payment_history():
     acc = new_account()
     payment_id = pay(acc).json()["id"]
-    r = client.get(f"/support/payments/{payment_id}")
+    r = client.get(f"/support/payments/{payment_id}", headers=SUPPORT)
     assert r.status_code == 200
     body = r.json()
     assert body["state"] == "Completed"
@@ -126,5 +131,15 @@ def test_support_can_see_full_payment_history():
 
 
 def test_unknown_payment_and_account_return_404():
-    assert client.get("/support/payments/nope").status_code == 404
+    assert client.get("/support/payments/nope", headers=SUPPORT).status_code == 404
     assert client.get("/wallets/9999").status_code == 404
+
+
+def test_customer_cannot_use_support_or_admin_endpoints():
+    acc = new_account()
+    assert client.get("/support/payments/pay-1").status_code == 403
+    assert client.get("/support/audit").status_code == 403
+    assert client.post(f"/accounts/{acc}/verify").status_code == 403
+    assert client.post(
+        f"/support/accounts/{acc}/block", json={"reason": "suspicious"}
+    ).status_code == 403

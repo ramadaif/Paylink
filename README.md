@@ -120,3 +120,17 @@ requirements.txt    Python dependencies
 - Admin endpoints use `X-User-Role: admin` as a simple placeholder (real auth is the Accounts/Auth module).
 - TopUpNet callback uses `X-Callback-Secret` as a simple shared-secret placeholder (real signature verification should replace it).
 - Amount sent to the biller is the bill amount only; fee is PayLink revenue (kept in `total_amount`).
+
+## Member 1 — Hana Ali (Wallet, Payments, Fraud, Support)
+
+- Wallet is ledger-based: `TOPUP / HOLD / RELEASE / CAPTURE / REFUND`; balances are computed from entries, never overwritten.
+- Hard case 1: same `Idempotency-Key` returns the original payment; the same key with a different biller/amount/fee returns `409`.
+- Hard case 3: more than 5 payments in the velocity window rejects the payment and blocks the account for 10 minutes; `status_of()` expires the block automatically.
+- Hard case 4: a biller timeout becomes `Unknown`; money stays held, with re-query at 1/5/15 minutes, and support can confirm/refuse via `/support/payments/{payment_id}/...`.
+- Refund flow: `POST /refund-requests` then support approve/reject; approval adds a `REFUND` ledger entry and keeps the payment `Completed`.
+- Admin can change fraud limits at runtime with `GET/PUT /admin/fraud-config`; changes are audited and used by the next payment without a redeploy.
+- Support/admin endpoints use `X-User-Role: support|admin` as a simple placeholder until the real auth module is wired in.
+- Payment states use the State pattern (`app/payments/state.py`); fraud rules use Chain of Responsibility (`app/fraud/chain.py`).
+- Notes: `docs/adr/003-payment-lifecycle-and-fraud-chain.md`, `docs/patterns/state-payment.md`, `docs/patterns/chain-of-responsibility-fraud.md`.
+- Member 1 tables are in `migrations/010_wallet_payments.sql` (no `holds` table), kept compatible with `020_member2_billers_and_reconciliation.sql`.
+- Tests: `pytest` (129 passed) and `ruff check .` (clean) on this branch.
