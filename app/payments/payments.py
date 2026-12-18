@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.billers.adapters_member2 import get_biller_adapter
 from app.billers.billers import get_biller_store
+from app.fees import config as fees_config
 from app.fees.service import calculate_fee
 
 # ---------- models (simple) ---------- #
@@ -159,10 +160,13 @@ def pay_bill(
         p.history.append("WAITING_CALLBACK: biller accepted, waiting for callback")
     elif result["status"] == "TIMEOUT":
         # HARD CASE 2: timeout -> Unknown, money stays held, no auto refund
-        store.set_status(p, "UNKNOWN", "no answer within 10s timeout")
+        store.set_status(p, "UNKNOWN", "no answer within timeout")
         p.held = True
-        p.retry_schedule_seconds = [60, 300, 900]  # 1,5,15 minutes
-        p.history.append("REQUERY_SCHEDULED: 1min,5min,15min (max 3)")
+        with fees_config.LOCK:
+            schedule = list(fees_config.REQUERY_SCHEDULE_SECONDS)
+            timeout_seconds = fees_config.BILLER_TIMEOUT_SECONDS
+        p.retry_schedule_seconds = schedule
+        p.history.append(f"REQUERY_SCHEDULED: {schedule} (max {len(schedule)}, timeout {timeout_seconds}s)")
     else:
         # refused/error -> fail then refund hold
         store.set_status(p, "FAILED", result.get("reason", "refused"))
@@ -186,8 +190,10 @@ def requery_unknown(
         raise ValueError("payment not found")
     if p.status != "UNKNOWN":
         return p
-    if attempt_no < 1 or attempt_no > 3:
-        raise ValueError("attempt must be 1-3")
+    with fees_config.LOCK:
+        max_attempts = len(fees_config.REQUERY_SCHEDULE_SECONDS)
+    if attempt_no < 1 or attempt_no > max_attempts:
+        raise ValueError(f"attempt must be 1-{max_attempts}")
 
     # only ElectroCo in this simple demo
     adapter = _adapter(
@@ -287,9 +293,8 @@ def get_topupnet_url() -> str:
 
 
 def get_timeout() -> float:
-    import os
-
-    return float(os.getenv("BILLER_TIMEOUT_SECONDS", str(TIMEOUT_SECONDS)))
+    with fees_config.LOCK:
+        return float(fees_config.BILLER_TIMEOUT_SECONDS)
 
 
 

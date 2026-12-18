@@ -3,6 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 from threading import Lock
 
+from app.fees import config as fees_config
 from app.fees.service import calculate_commission
 from app.notifications.dispatcher import dispatch_payment_event
 
@@ -22,8 +23,6 @@ class InvalidTransitionError(ValueError):
 
 
 class PaymentStore:
-    REQUERY_SCHEDULE_SECONDS = (60, 300, 900)
-
     def __init__(self):
         self._lock = Lock()
         self._payments = {}
@@ -228,8 +227,10 @@ class PaymentStore:
             payment.retry_tasks = []
 
             attempt_no = 1
+            with fees_config.LOCK:
+                retry_schedule = fees_config.REQUERY_SCHEDULE_SECONDS
 
-            for seconds in self.REQUERY_SCHEDULE_SECONDS:
+            for seconds in retry_schedule:
                 task = RetryTask(
                     attempt_no=attempt_no,
                     scheduled_for_seconds=seconds,

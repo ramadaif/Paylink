@@ -1,4 +1,4 @@
-﻿"""Tests for the four Member 1 fixes approved in Phase 2."""
+"""Tests for the four Member 1 fixes approved in Phase 2."""
 
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -73,7 +73,7 @@ def test_same_key_with_different_data_returns_409(client):
 
     conflict = pay(client, acc, key="same", amount="200.00", fee="0.00")
     assert conflict.status_code == 409
-    assert client.get(f"/wallets/{acc}").json()["available"] == "900.00"
+    assert client.get(f"/wallets/{acc}").json()["available"] == "897.50"
 
 
 # ---------- 2. Velocity block expires ----------

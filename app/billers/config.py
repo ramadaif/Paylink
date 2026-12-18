@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import os
 
+from app.fees import config as fees_config
+
 from .factory import BillerConfig
 
 
 def default_biller_configs() -> dict[str, BillerConfig]:
-    timeout = float(os.getenv("BILLER_TIMEOUT_SECONDS", "10"))
+    with fees_config.LOCK:
+        timeout = float(fees_config.BILLER_TIMEOUT_SECONDS)
 
     billers = {
         "electroco": os.getenv("ELECTROCO_BASE_URL", "http://electroco-mock:9001"),
