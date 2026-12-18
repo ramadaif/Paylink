@@ -3,6 +3,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from app.audit.log import AuditLog
 from app.payments.service import PAID, REFUSED, TIMEOUT, BillerResult, PaymentService
 from app.wallet.accounts import AccountService
 from app.wallet.service import WalletService
@@ -38,8 +39,9 @@ class Container:
     """المكان الوحيد اللي بنوصّل فيه الـ modules ببعض."""
 
     def __init__(self):
-        self.accounts = AccountService()
-        self.wallets = WalletService()
+        self.audit = AuditLog()
+        self.accounts = AccountService(self.audit)
+        self.wallets = WalletService(self.audit)
         self.notifier = LogNotifier()
         self.payments = PaymentService(
             self.accounts, self.wallets, StubBiller(), self.notifier
@@ -117,7 +119,7 @@ def register(body: RegisterIn):
 def verify(account_id: int):
     c = get_container()
     _account(c, account_id)
-    c.accounts.verify(account_id)
+    c.accounts.verify(account_id, actor="admin")
     return _account_json(c, c.accounts.get(account_id))
 
 
@@ -139,7 +141,7 @@ def top_up(account_id: int, body: TopUpIn):
     c = get_container()
     _account(c, account_id)
     w = c.wallet_of[account_id]
-    c.wallets.top_up(w, body.amount)
+    c.wallets.top_up(w, body.amount, actor=f"account:{account_id}", reason="wallet top-up")
     return {"available": money(c.wallets.available(w)), "held": money(c.wallets.held(w))}
 
 
@@ -205,7 +207,7 @@ def support_search_payment(reference: str):
 def support_block(account_id: int, body: BlockIn):
     c = get_container()
     _account(c, account_id)
-    c.accounts.block(account_id, body.reason)
+    c.accounts.block(account_id, body.reason, actor="support")
     return _account_json(c, c.accounts.get(account_id))
 
 
@@ -213,5 +215,21 @@ def support_block(account_id: int, body: BlockIn):
 def support_unblock(account_id: int):
     c = get_container()
     _account(c, account_id)
-    c.accounts.unblock(account_id)
+    c.accounts.unblock(account_id, actor="support")
     return _account_json(c, c.accounts.get(account_id))
+
+
+@router.get("/support/audit", tags=["support"])
+def support_audit(action: str | None = None):
+    c = get_container()
+    return [
+        {
+            "id": r.id,
+            "at": r.at.isoformat(),
+            "actor": r.actor,
+            "action": r.action,
+            "reason": r.reason,
+            "details": r.details,
+        }
+        for r in c.audit.records(action)
+    ]
