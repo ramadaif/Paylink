@@ -41,6 +41,9 @@ class WalletService:
     def held(self, w: int) -> Decimal:
         return sum((e.held_delta for e in self._entries if e.wallet_id == w), Decimal("0.00"))
 
+    def entries(self, w: int) -> list[LedgerEntry]:
+        return [e for e in self._entries if e.wallet_id == w]    
+
     def top_up(self, w: int, amount: Decimal):
         with self._lock:
             self._entries.append(LedgerEntry(w, TOPUP, amount, Decimal("0.00")))
