@@ -1,25 +1,55 @@
-from __future__ import annotations
+from datetime import date
+from decimal import Decimal
 
-from decimal import ROUND_HALF_UP, Decimal
+from app.fees import config
+from app.fees.strategies import (
+    FeeStrategy,
+    FixedFee,
+    PercentageFee,
+    TieredFee,
+)
 
-# Simple fee rules by service type (server-side). Defaults to 0 if unknown.
-FEE_RULES = {
-    "electricity": {"type": "flat", "value": Decimal("2.50")},
-    "water": {"type": "flat", "value": Decimal("2.00")},
-    "mobile": {"type": "flat", "value": Decimal("1.00")},
-    "mobile_topup": {"type": "flat", "value": Decimal("1.00")},
-    "internet": {"type": "flat", "value": Decimal("2.00")},
+STRATEGIES: dict[str, FeeStrategy] = {
+    "electricity": FixedFee(),
+    "water": FixedFee(),
+    "mobile": PercentageFee(),
+    "mobile_topup": PercentageFee(),
+    "internet": TieredFee(),
 }
 
 
-def calculate_fee(service_type: str, bill_amount: Decimal) -> Decimal:
-    """Calculate PayLink fee server-side. Never trust client-provided fee."""
-    key = (service_type or "").strip().lower()
-    rule = FEE_RULES.get(key)
-    if rule is None:
+def promotion_active(biller, today):
+    promotion = config.PROMOTION
+
+    if promotion["biller"] != biller:
+        return False
+
+    if promotion["start"] is None or promotion["end"] is None:
+        return False
+
+    return promotion["start"] <= today <= promotion["end"]
+
+
+def calculate_fee(biller, amount, today=None):
+    if today is None:
+        today = date.today()
+
+    biller = (biller or "").strip().lower()
+
+    if promotion_active(biller, today):
         return Decimal("0.00")
-    if rule["type"] == "percent":
-        fee = (Decimal(str(bill_amount)) * rule["value"]).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        return fee
-    # flat
-    return Decimal(str(rule["value"])).quantize(Decimal("0.01"))
+
+    category = config.BILLER_CATEGORIES.get(biller, biller)
+
+    if category not in STRATEGIES:
+        raise ValueError(f"No fee rule for service '{biller}'")
+
+    amount = Decimal(str(amount))
+
+    return STRATEGIES[category].calculate(amount)
+
+
+def calculate_commission(fee):
+    commission = Decimal(str(fee)) * config.COMMISSION_RATE
+
+    return commission.quantize(Decimal("0.01"))

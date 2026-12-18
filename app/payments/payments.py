@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from app.billers.adapters import get_biller_adapter
+from app.billers.adapters_member2 import get_biller_adapter
 from app.billers.billers import get_biller_store
 from app.fees.service import calculate_fee
 

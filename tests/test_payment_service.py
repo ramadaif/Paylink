@@ -3,7 +3,13 @@ import time
 from decimal import Decimal
 from types import SimpleNamespace
 
-from app.payments.service import PAID, REFUSED, TIMEOUT, BillerResult, PaymentService
+from app.payments.wallet_service import (
+    PAID,
+    REFUSED,
+    TIMEOUT,
+    BillerResult,
+    PaymentService,
+)
 from app.wallet.accounts import AccountService
 from app.wallet.service import WalletService
 
