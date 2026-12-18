@@ -1,9 +1,8 @@
 ﻿from decimal import Decimal
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.integrations import aquaco, config, mock_aquaco, registry
+from fastapi.testclient import TestClient
 
 
 @pytest.fixture(autouse=True)
