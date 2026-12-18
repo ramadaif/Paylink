@@ -2,14 +2,14 @@
 
 PayLink is a bill-payment and wallet backend: customers pay utility bills (electricity, water, mobile top-up, internet) from a digital wallet. This repository is the Year Work Project.
 
-**Status:** Phase 1 (requirements, design, DevOps foundation). The app is an empty skeleton with a health endpoint.
+**Status:** Phase 2 (Member 2 - Billers and Reconciliation). Simple implementation.
 
 ## Tech stack
 
 - Backend: Python, FastAPI
-- Database: PostgreSQL 16
+- Database: PostgreSQL 16 (docker-compose service)
 - Containers: Docker and Docker Compose
-- CI: GitHub Actions (build, lint with ruff, test with pytest, build Docker image)
+- CI: GitHub Actions (lint with ruff, test with pytest)
 
 ## Run it
 
@@ -39,19 +39,21 @@ pytest
 
 ## Project structure
 
-```
-app/                  Application code (FastAPI)
-tests/                Automated tests
-docs/requirements.md  Requirements pack
-docs/design/          Diagram sources (PlantUML or Mermaid)
-docs/prompt-log.md    Log of AI prompts and verdicts
-Dockerfile            Builds the app image
-docker-compose.yml    Starts the app and the database
-.github/workflows/    CI pipeline
-```
+- `app/main.py` - FastAPI app and router wiring
+- `app/billers/billers.py` - biller catalog + admin endpoints/store (US-06/US-07)
+- `app/billers/adapters.py` - biller adapters + factory (ElectroCo, TopUpNet)
+- `app/payments/payments.py` - payment flow, timeout/re-query, TopUpNet callback
+- `app/reconciliation/reconciliation.py` - reconciliation and daily totals
+- `mocks/electroco/main.py` - ElectroCo mock
+- `mocks/topupnet/main.py` - TopUpNet mock
+- `tests/` - pytest tests
+- `docker-compose.yml` - local run (app + db + mocks)
 
-## Team workflow
+## Member 2 notes (simple)
 
-- `main` is protected: all changes go through a pull request.
-- Another teammate reviews every pull request before it is merged.
-- When AI wrote more than half of a change, the AI tool is named in the commit message.
+- Hard case 2: timeout -> `UNKNOWN`, money stays held, no auto-refund; retry schedule 1/5/15 min (max 3) + re-query endpoint.
+- Hard case 6: duplicate TopUpNet callback is ignored/logged (no double state/money change).
+- Hard case 7: settlement paid but PayLink failed/refunded is flagged; no automatic money/status change.
+- Admin endpoints use `X-User-Role: admin` as a simple placeholder (real auth is the Accounts/Auth module).
+- TopUpNet callback uses `X-Callback-Secret` as a simple shared-secret placeholder (real signature verification should replace it).
+- Amount sent to the biller is the bill amount only; fee is PayLink revenue (kept in `total_amount`).
