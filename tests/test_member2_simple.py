@@ -50,10 +50,31 @@ def test_non_admin_cannot_manage_billers(client):
 
 # ---------- Hard case 2: timeout -> Unknown ----------
 
-def test_timeout_becomes_unknown_and_money_stays_held():
-    # simulate timeout by calling biller URL that will timeout (unreachable but we use tiny timeout via direct call)
+def test_timeout_becomes_unknown_and_money_stays_held(monkeypatch):
+    # simulate a real biller timeout deterministically
     store = get_payment_store()
     reset_biller_store()
+
+    import httpx
+
+    class SlowClient:
+        def __init__(self, *a, **k):
+            pass
+
+        def post(self, *a, **k):
+            raise httpx.ReadTimeout("timeout")
+
+        def get(self, *a, **k):
+            raise httpx.ReadTimeout("timeout")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(httpx, "Client", SlowClient)
+
     p = pay_bill(
         store,
         reference="PL-HC2",
@@ -61,7 +82,7 @@ def test_timeout_becomes_unknown_and_money_stays_held():
         account_ref="123456",
         bill_amount=Decimal("350.00"),
         fee_amount=Decimal("2.50"),
-        electroco_url="http://127.0.0.1:1",  # unreachable
+        electroco_url="http://electroco-mock:9001",
         timeout=0.01,
     )
     assert p.status == "UNKNOWN"
