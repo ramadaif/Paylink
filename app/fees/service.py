@@ -1,21 +1,10 @@
 from datetime import date
-from decimal import Decimal
-
-from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from app.fees import config
 from app.fees.strategies import FeeStrategy, FixedFee, PercentageFee, TieredFee
 
 # Fee rules (section 2.6 of the brief). All money is Decimal, never float.
-from app.fees import config
-from app.fees.strategies import (
-    FeeStrategy,
-    FixedFee,
-    PercentageFee,
-    TieredFee,
-)
-
 STRATEGIES: dict[str, FeeStrategy] = {
     "electricity": FixedFee(),
     "water": FixedFee(),
@@ -29,6 +18,7 @@ ALIASES = {
     "electroco": "electricity",
     "aquaco": "water",
     "topupnet": "mobile",
+    "mobile_topup": "mobile",
 }
 
 
@@ -57,4 +47,6 @@ def calculate_fee(biller: str, amount, today: date | None = None) -> Decimal:
 
 
 def calculate_commission(fee: Decimal) -> Decimal:
-    return (Decimal(str(fee)) * config.COMMISSION_RATE).quantize(Decimal("0.01"))
+    return (Decimal(str(fee)) * config.COMMISSION_RATE).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )

@@ -12,7 +12,13 @@ COMMISSION_RATE = Decimal("0.40")
 # Set biller, start and end (datetime.date) to run a promotion.
 PROMOTION = {"biller": None, "start": None, "end": None}
 
-# Limits and timing (section 2.6 of the brief).
+BILLER_CATEGORIES = {
+    "electroco": "electricity",
+    "aquaco": "water",
+    "topupnet": "mobile",
+}
+
+# Limits and timing (section 2.6 of the brief), editable via the admin API.
 DAILY_LIMIT_BASIC = Decimal("5000.00")
 DAILY_LIMIT_VERIFIED = Decimal("30000.00")
 MIN_SINGLE_PAYMENT = Decimal("5.00")
@@ -23,14 +29,3 @@ VELOCITY_BLOCK_MINUTES = 10
 BILLER_TIMEOUT_SECONDS = 10
 REQUERY_SCHEDULE_SECONDS = (60, 300, 900)
 NOTIFICATION_MAX_RETRIES = 3
-PROMOTION = {
-    "biller": None,
-    "start": None,
-    "end": None
-}
-
-BILLER_CATEGORIES = {
-    "electroco": "electricity",
-    "aquaco": "water",
-    "topupnet": "mobile"
-}
