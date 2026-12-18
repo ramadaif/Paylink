@@ -1,15 +1,18 @@
 from decimal import Decimal
 
-from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.audit.log import AuditLog
+from app.fraud.config import FraudConfigStore, InvalidConfigValue
 from app.payments.wallet_service import (
     PAID,
     REFUSED,
     TIMEOUT,
     BillerResult,
+    IdempotencyConflict,
     PaymentService,
+    RefundNotAllowed,
 )
 from app.wallet.accounts import AccountService
 from app.wallet.service import WalletService
@@ -24,6 +27,10 @@ class StubBiller:
         if biller_id == "slowco":
             return BillerResult(TIMEOUT)
         return BillerResult(PAID)
+
+    def query(self, reference: str) -> dict:
+        # A real biller adapter replaces this with a real status lookup (FR-13).
+        return {"status": "NO_ANSWER"}
 
 
 class LogNotifier:
@@ -48,9 +55,15 @@ class Container:
         self.audit = AuditLog()
         self.accounts = AccountService(self.audit)
         self.wallets = WalletService(self.audit)
+        self.config = FraudConfigStore(self.audit)
         self.notifier = LogNotifier()
         self.payments = PaymentService(
-            self.accounts, self.wallets, StubBiller(), self.notifier
+            self.accounts,
+            self.wallets,
+            StubBiller(),
+            self.notifier,
+            audit=self.audit,
+            config_store=self.config,
         )
         self.wallet_of: dict[int, int] = {}  # account_id -> wallet_id
 
@@ -111,6 +124,21 @@ def _payment_json(p) -> dict:
 router = APIRouter()
 
 
+def require_role(*allowed: str):
+    """Simple role check placeholder until the real auth module is wired in."""
+    def dependency(x_user_role: str = Header(default="customer", alias="X-User-Role")) -> None:
+        if x_user_role.strip().lower() not in allowed:
+            raise HTTPException(
+                status_code=403, detail=f"Requires role: {'/'.join(allowed)}"
+            )
+
+    return dependency
+
+
+require_admin = require_role("admin")
+require_support = require_role("support", "admin")
+
+
 # ---------------- Accounts ----------------
 class RegisterIn(BaseModel):
     email: str
@@ -125,7 +153,11 @@ def register(body: RegisterIn):
     return _account_json(c, acc)
 
 
-@router.post("/accounts/{account_id}/verify", tags=["accounts"])
+@router.post(
+    "/accounts/{account_id}/verify",
+    tags=["accounts"],
+    dependencies=[Depends(require_admin)],
+)
 def verify(account_id: int):
     c = get_container()
     _account(c, account_id)
@@ -185,19 +217,24 @@ class PayIn(BaseModel):
 def create_payment(body: PayIn, idempotency_key: str = Header(...)):
     c = get_container()
     _account(c, body.account_id)
-    payment = c.payments.pay(
-        account_id=body.account_id,
-        wallet_id=c.wallet_of[body.account_id],
-        idempotency_key=idempotency_key,
-        biller_id=body.biller_id,
-        amount=body.amount,
-        fee=body.fee,
-        agent_id=body.agent_id,
-        agent_wallet_id=body.agent_wallet_id,
-    )
+    try:
+        payment = c.payments.pay(
+            account_id=body.account_id,
+            wallet_id=c.wallet_of[body.account_id],
+            idempotency_key=idempotency_key,
+            biller_id=body.biller_id,
+            amount=body.amount,
+            fee=body.fee,
+            agent_id=body.agent_id,
+            agent_wallet_id=body.agent_wallet_id,
+        )
+    except IdempotencyConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return _payment_json(payment)
 
 
+# Kept on /wallet-payments so it does not shadow GET /payments/{reference}
+# from app/payments/router.py (the /payments/pay-bill flow).
 @router.get("/wallet-payments/{payment_id}", tags=["payments"])
 def get_payment(payment_id: str):
     c = get_container()
@@ -212,12 +249,69 @@ class BlockIn(BaseModel):
     reason: str
 
 
-@router.get("/support/payments/{reference}", tags=["support"])
+@router.get(
+    "/support/payments/{reference}",
+    tags=["support"],
+    dependencies=[Depends(require_support)],
+)
 def support_search_payment(reference: str):
     return get_payment(reference)
 
 
-@router.post("/support/accounts/{account_id}/block", tags=["support"])
+class ReasonIn(BaseModel):
+    reason: str
+
+
+class AttemptIn(BaseModel):
+    attempt_no: int = Field(ge=1, le=3)
+
+
+@router.post(
+    "/support/payments/{payment_id}/confirm",
+    tags=["support"],
+    dependencies=[Depends(require_support)],
+)
+def support_confirm(payment_id: str):
+    c = get_container()
+    try:
+        return _payment_json(c.payments.confirm(payment_id))
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Payment not found")
+
+
+@router.post(
+    "/support/payments/{payment_id}/refuse",
+    tags=["support"],
+    dependencies=[Depends(require_support)],
+)
+def support_refuse(payment_id: str, body: ReasonIn):
+    c = get_container()
+    try:
+        return _payment_json(c.payments.refuse(payment_id, body.reason))
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Payment not found")
+
+
+@router.post(
+    "/support/payments/{payment_id}/requery",
+    tags=["support"],
+    dependencies=[Depends(require_support)],
+)
+def support_requery(payment_id: str, body: AttemptIn):
+    c = get_container()
+    try:
+        return _payment_json(c.payments.requery(payment_id, body.attempt_no))
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post(
+    "/support/accounts/{account_id}/block",
+    tags=["support"],
+    dependencies=[Depends(require_support)],
+)
 def support_block(account_id: int, body: BlockIn):
     c = get_container()
     _account(c, account_id)
@@ -225,7 +319,11 @@ def support_block(account_id: int, body: BlockIn):
     return _account_json(c, c.accounts.get(account_id))
 
 
-@router.post("/support/accounts/{account_id}/unblock", tags=["support"])
+@router.post(
+    "/support/accounts/{account_id}/unblock",
+    tags=["support"],
+    dependencies=[Depends(require_support)],
+)
 def support_unblock(account_id: int):
     c = get_container()
     _account(c, account_id)
@@ -233,7 +331,11 @@ def support_unblock(account_id: int):
     return _account_json(c, c.accounts.get(account_id))
 
 
-@router.get("/support/audit", tags=["support"])
+@router.get(
+    "/support/audit",
+    tags=["support"],
+    dependencies=[Depends(require_support)],
+)
 def support_audit(action: str | None = None):
     c = get_container()
     return [
@@ -247,3 +349,103 @@ def support_audit(action: str | None = None):
         }
         for r in c.audit.records(action)
     ]
+
+
+# ---------------- Refunds (FR-27) ----------------
+class RefundRequestIn(BaseModel):
+    payment_id: str
+    reason: str
+
+
+def _refund_json(request) -> dict:
+    return {
+        "payment_id": request.payment_id,
+        "reason": request.reason,
+        "requested_by": request.requested_by,
+        "status": request.status,
+        "created_at": request.created_at.isoformat() if request.created_at else None,
+        "decided_by": request.decided_by,
+        "decision_reason": request.decision_reason,
+    }
+
+
+@router.post("/refund-requests", status_code=201, tags=["refunds"])
+def request_refund(body: RefundRequestIn):
+    c = get_container()
+    try:
+        return _refund_json(
+            c.payments.request_refund(body.payment_id, body.reason, requested_by="customer")
+        )
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    except RefundNotAllowed as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post(
+    "/support/refund-requests/{payment_id}/approve",
+    tags=["support"],
+    dependencies=[Depends(require_support)],
+)
+def approve_refund(payment_id: str):
+    c = get_container()
+    try:
+        return _refund_json(c.payments.approve_refund(payment_id, actor="support"))
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Refund request not found")
+    except RefundNotAllowed as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post(
+    "/support/refund-requests/{payment_id}/reject",
+    tags=["support"],
+    dependencies=[Depends(require_support)],
+)
+def reject_refund(payment_id: str, body: ReasonIn):
+    c = get_container()
+    try:
+        return _refund_json(
+            c.payments.reject_refund(payment_id, actor="support", reason=body.reason)
+        )
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Refund request not found")
+    except RefundNotAllowed as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+# ---------------- Runtime fraud configuration (FR-24) ----------------
+class FraudConfigIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    min_payment: Decimal | None = None
+    max_payment: Decimal | None = None
+    daily_limit_basic: Decimal | None = None
+    daily_limit_verified: Decimal | None = None
+    velocity_max_payments: int | None = None
+    velocity_window_seconds: int | None = None
+    velocity_block_minutes: int | None = None
+
+
+@router.get(
+    "/admin/fraud-config",
+    tags=["admin"],
+    dependencies=[Depends(require_admin)],
+)
+def get_fraud_config():
+    c = get_container()
+    return {k: str(v) for k, v in c.config.get().as_dict().items()}
+
+
+@router.put(
+    "/admin/fraud-config",
+    tags=["admin"],
+    dependencies=[Depends(require_admin)],
+)
+def update_fraud_config(body: FraudConfigIn):
+    c = get_container()
+    try:
+        config = c.config.update("admin", **body.model_dump(exclude_none=True))
+    except InvalidConfigValue as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {k: str(v) for k, v in config.as_dict().items()}

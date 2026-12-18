@@ -89,9 +89,11 @@ class Payment:
         account_id: int | None = None,
         wallet_id: int | None = None,
         created_at: datetime | None = None,
+        fee: Decimal = Decimal("0.00"),
     ):
         self.id = payment_id
         self.amount = amount
+        self.fee = fee
         self.account_id = account_id
         self.wallet_id = wallet_id
         self.created_at = created_at
@@ -104,6 +106,10 @@ class Payment:
     @property
     def state_name(self) -> str:
         return self._state.name
+
+    @property
+    def total(self) -> Decimal:
+        return self.amount + self.fee
 
     def _go(self, new_state: PaymentState, event: str):
         self.history.append(Transition(self._state.name, event, new_state.name))
