@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import wallet_payments
+from app.fees import config as fees_config
 from app.main import app
 
 ADMIN = {"X-User-Role": "admin"}
@@ -12,6 +13,20 @@ SUPPORT = {"X-User-Role": "support"}
 
 @pytest.fixture(autouse=True)
 def fresh_container():
+    names = [
+        "MIN_SINGLE_PAYMENT",
+        "MAX_SINGLE_PAYMENT",
+        "DAILY_LIMIT_BASIC",
+        "DAILY_LIMIT_VERIFIED",
+        "VELOCITY_MAX_PAYMENTS",
+        "VELOCITY_WINDOW_SECONDS",
+        "VELOCITY_BLOCK_MINUTES",
+    ]
+    saved = {name: getattr(fees_config, name) for name in names}
+    wallet_payments.reset_container()
+    yield
+    for name, value in saved.items():
+        setattr(fees_config, name, value)
     wallet_payments.reset_container()
 
 
@@ -69,5 +84,5 @@ def test_admin_can_change_limit_and_payment_uses_new_value(client):
 
     audit = client.get("/support/audit", headers=SUPPORT).json()
     change = next(r for r in audit if r["action"] == "FRAUD_CONFIG_UPDATED")
-    assert change["details"]["old"]["daily_limit_basic"] == "5000"
+    assert change["details"]["old"]["daily_limit_basic"] == "5000.00"
     assert change["details"]["new"]["daily_limit_basic"] == "6000.00"

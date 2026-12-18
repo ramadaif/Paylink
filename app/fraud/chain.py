@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app.fraud.config import FraudConfig
+from app.fraud.config import FraudConfig, FraudConfigStore
 
 
 class FraudRejected(Exception):
@@ -18,8 +18,8 @@ class PaymentContext:
     amount: Decimal
     account_status: str          # active / blocked
     verification_level: str      # basic / verified
-    spent_today: Decimal         # مجموع مدفوعات النهارده قبل الطلب ده
-    payments_last_minute: int    # عدد المدفوعات السابقة في آخر 60 ثانية
+    spent_today: Decimal         # Ù…Ø¬Ù…ÙˆØ¹ Ù…Ø¯ÙÙˆØ¹Ø§Øª Ø§Ù„Ù†Ù‡Ø§Ø±Ø¯Ù‡ Ù‚Ø¨Ù„ Ø§Ù„Ø·Ù„Ø¨ Ø¯Ù‡
+    payments_last_minute: int    # Ø¹Ø¯Ø¯ Ø§Ù„Ù…Ø¯ÙÙˆØ¹Ø§Øª Ø§Ù„Ø³Ø§Ø¨Ù‚Ø© ÙÙŠ Ø¢Ø®Ø± 60 Ø«Ø§Ù†ÙŠØ©
 
 
 class FraudCheck(ABC):
@@ -31,7 +31,7 @@ class FraudCheck(ABC):
         return nxt
 
     def handle(self, context: PaymentContext) -> None:
-        self.check(context)  # بيرمي FraudRejected لو في مشكلة
+        self.check(context)  # Ø¨ÙŠØ±Ù…ÙŠ FraudRejected Ù„Ùˆ ÙÙŠ Ù…Ø´ÙƒÙ„Ø©
         if self._next:
             self._next.handle(context)
 
@@ -83,7 +83,7 @@ class VelocityCheck(FraudCheck):
 
 
 def build_default_chain(config: FraudConfig | None = None) -> FraudCheck:
-    config = config or FraudConfig()
+    config = config or FraudConfigStore().get()
     first = BlockedAccountCheck()
     first.set_next(SingleLimitCheck(config)) \
          .set_next(DailyLimitCheck(config)) \

@@ -8,7 +8,8 @@ from decimal import Decimal
 from typing import Protocol
 
 from app.audit.log import AuditLog
-from app.commissions import calculate_commission
+from app.fees import config as fees_config
+from app.fees.service import calculate_commission
 from app.fraud.chain import (
     FraudCheck,
     FraudRejected,
@@ -26,8 +27,9 @@ PAID, REFUSED, TIMEOUT = "PAID", "REFUSED", "TIMEOUT"
 # الـ payments دي مش بتتحسب في الحد اليومي ولا الـ velocity
 INACTIVE_STATES = {"Rejected", "Failed", "Refunded"}
 
-# FR-13: re-query an Unknown payment after 1, 5 and 15 minutes.
-RETRY_DELAYS_SECONDS = (60, 300, 900)
+# FR-13: re-query an Unknown payment after 1, 5 and 15 minutes (configurable).
+# Backwards-compatible snapshot; payments read the live config schedule.
+RETRY_DELAYS_SECONDS = fees_config.REQUERY_SCHEDULE_SECONDS
 
 
 @dataclass(frozen=True)
@@ -168,8 +170,10 @@ class PaymentService:
 
         # Unknown: الفلوس تفضل held، ومنرجّعش حاجة تلقائيًا
         payment.timeout()
+        with fees_config.LOCK:
+            delays = fees_config.REQUERY_SCHEDULE_SECONDS
         self._retry_due[payment.id] = [
-            self._clock() + timedelta(seconds=d) for d in RETRY_DELAYS_SECONDS
+            self._clock() + timedelta(seconds=d) for d in delays
         ]
         return payment
 
@@ -209,8 +213,10 @@ class PaymentService:
         return self._fail(self.get(payment_id), reason or "BILLER_REFUSED")
 
     def requery(self, payment_id: str, attempt_no: int) -> Payment:
-        if attempt_no < 1 or attempt_no > len(RETRY_DELAYS_SECONDS):
-            raise ValueError("attempt must be 1-3")
+        with fees_config.LOCK:
+            max_attempts = len(fees_config.REQUERY_SCHEDULE_SECONDS)
+        if attempt_no < 1 or attempt_no > max_attempts:
+            raise ValueError(f"attempt must be 1-{max_attempts}")
         payment = self.get(payment_id)
         if payment.state_name != "Unknown":
             return payment

@@ -3,9 +3,11 @@ import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
+from app.fees import config as fees_config
 from app.notifications import template
 
-MAX_RETRIES = 3
+# Backwards-compatible snapshot; send_with_retry reads the live config value.
+MAX_RETRIES = fees_config.NOTIFICATION_MAX_RETRIES
 
 logger = logging.getLogger(__name__)
 
@@ -65,8 +67,10 @@ def send_with_retry(provider, recipient, message):
     )
 
     attempts = 0
+    with fees_config.LOCK:
+        max_retries = fees_config.NOTIFICATION_MAX_RETRIES
 
-    while attempts < MAX_RETRIES + 1:
+    while attempts < max_retries + 1:
         attempts += 1
         notification.attempts = attempts
 

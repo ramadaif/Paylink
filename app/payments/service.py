@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from app.billers.adapters.base import BillerAdapter, BillerResultStatus
+from app.fees import config as fees_config
 
 from .models import PaymentRecord, PaymentStatus
 from .store import PaymentStore
@@ -84,7 +85,10 @@ class PaymentService:
         elif result.status == BillerResultStatus.TIMEOUT:
             payment = self.store.mark_unknown_timeout(
                 reference,
-                cause="no answer within 10s timeout (biller took too long)",
+                cause=(
+                    f"no answer within {fees_config.BILLER_TIMEOUT_SECONDS}s "
+                    "timeout (biller took too long)"
+                ),
             )
 
         elif result.status == BillerResultStatus.ACCEPTED:
@@ -123,9 +127,10 @@ class PaymentService:
         if payment.status != PaymentStatus.UNKNOWN:
             return self._outcome(payment)
 
-        if attempt_no < 1 or attempt_no > 3:
+        max_attempts = len(fees_config.REQUERY_SCHEDULE_SECONDS)
+        if attempt_no < 1 or attempt_no > max_attempts:
             raise PaymentProcessingError(
-                "re-query attempt must be between 1 and 3"
+                f"re-query attempt must be between 1 and {max_attempts}"
             )
 
         result = adapter.query_payment(reference=reference)

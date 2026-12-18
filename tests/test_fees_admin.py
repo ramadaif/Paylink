@@ -49,7 +49,7 @@ def client():
 
 
 def test_get_fee_config_shows_the_brief_numbers(client):
-    response = client.get("/admin/fees-config")
+    response = client.get("/admin/fees-config", headers=ADMIN)
 
     assert response.status_code == 200
     data = response.json()
@@ -74,6 +74,10 @@ def test_get_fee_config_shows_the_brief_numbers(client):
 
 
 def test_non_admin_cannot_change_fees_or_limits(client):
+    assert client.get("/admin/fees-config").status_code == 403
+    assert client.get(
+        "/admin/fees-config", headers={"X-User-Role": "customer"}
+    ).status_code == 403
     assert client.patch("/admin/fees-config", json={"fixed_fee": "9.00"}).status_code == 403
     response = client.patch(
         "/admin/fees-config",

@@ -3,7 +3,8 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.audit.log import AuditLog
+from app.fees import router as fees_router
+from app.fees.service import calculate_fee
 from app.fraud.config import FraudConfigStore, InvalidConfigValue
 from app.payments.wallet_service import (
     PAID,
@@ -52,7 +53,7 @@ class Container:
     """المكان الوحيد اللي بنوصّل فيه الـ modules ببعض."""
 
     def __init__(self):
-        self.audit = AuditLog()
+        self.audit = fees_router.get_audit()
         self.accounts = AccountService(self.audit)
         self.wallets = WalletService(self.audit)
         self.config = FraudConfigStore(self.audit)
@@ -77,6 +78,7 @@ def get_container() -> Container:
 
 def reset_container() -> None:
     global _container
+    fees_router.reset_audit()
     _container = Container()
 
 
@@ -208,7 +210,7 @@ class PayIn(BaseModel):
     account_id: int
     biller_id: str
     amount: Decimal = Field(gt=0)
-    fee: Decimal = Field(default=Decimal("0.00"), ge=0)  # زميلك (Fees) هيحسبها بعدين
+    # The fee is always calculated server-side from biller_id and amount.
     agent_id: int | None = None
     agent_wallet_id: int | None = None
 
@@ -218,13 +220,19 @@ def create_payment(body: PayIn, idempotency_key: str = Header(...)):
     c = get_container()
     _account(c, body.account_id)
     try:
+        fee = calculate_fee(body.biller_id, body.amount)
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=400, detail=f"Unknown biller '{body.biller_id}'"
+        ) from exc
+    try:
         payment = c.payments.pay(
             account_id=body.account_id,
             wallet_id=c.wallet_of[body.account_id],
             idempotency_key=idempotency_key,
             biller_id=body.biller_id,
             amount=body.amount,
-            fee=body.fee,
+            fee=fee,
             agent_id=body.agent_id,
             agent_wallet_id=body.agent_wallet_id,
         )

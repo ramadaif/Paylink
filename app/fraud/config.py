@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import threading
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, fields
 from decimal import Decimal, InvalidOperation
 from typing import ClassVar
 
 from app.audit.log import AuditLog
+from app.fees import config as fees_config
 
 
 @dataclass(frozen=True)
@@ -29,7 +29,9 @@ class InvalidConfigValue(ValueError):
 class FraudConfigStore:
     """FR-24: limits can be changed by an admin without redeploying.
 
-    The frozen dataclass is replaced, never mutated, so a payment already in
+    This store is a facade over the single runtime business configuration in
+    app.fees.config, so changes made through either /admin/fraud-config or
+    /admin/fees-config are seen by the next payment. A payment already in
     progress keeps the values it started with.
     """
 
@@ -39,19 +41,34 @@ class FraudConfigStore:
     _INT_FIELDS: ClassVar[frozenset[str]] = frozenset({
         "velocity_max_payments", "velocity_window_seconds", "velocity_block_minutes"
     })
+    _ATTRS: ClassVar[dict[str, str]] = {
+        "min_payment": "MIN_SINGLE_PAYMENT",
+        "max_payment": "MAX_SINGLE_PAYMENT",
+        "daily_limit_basic": "DAILY_LIMIT_BASIC",
+        "daily_limit_verified": "DAILY_LIMIT_VERIFIED",
+        "velocity_max_payments": "VELOCITY_MAX_PAYMENTS",
+        "velocity_window_seconds": "VELOCITY_WINDOW_SECONDS",
+        "velocity_block_minutes": "VELOCITY_BLOCK_MINUTES",
+    }
 
     def __init__(self, audit: AuditLog | None = None):
-        self._config = FraudConfig()
         self._audit = audit if audit is not None else AuditLog()
-        self._lock = threading.RLock()
 
     def get(self) -> FraudConfig:
-        with self._lock:
-            return self._config
+        with fees_config.LOCK:
+            return FraudConfig(
+                min_payment=fees_config.MIN_SINGLE_PAYMENT,
+                max_payment=fees_config.MAX_SINGLE_PAYMENT,
+                daily_limit_basic=fees_config.DAILY_LIMIT_BASIC,
+                daily_limit_verified=fees_config.DAILY_LIMIT_VERIFIED,
+                velocity_max_payments=fees_config.VELOCITY_MAX_PAYMENTS,
+                velocity_window_seconds=fees_config.VELOCITY_WINDOW_SECONDS,
+                velocity_block_minutes=fees_config.VELOCITY_BLOCK_MINUTES,
+            )
 
     def update(self, actor: str, **changes) -> FraudConfig:
-        with self._lock:
-            old = self._config
+        with fees_config.LOCK:
+            old = self.get()
             parsed: dict = {}
             for name, raw in changes.items():
                 if raw is None:
@@ -85,12 +102,14 @@ class FraudConfigStore:
             ):
                 raise InvalidConfigValue("basic daily limit cannot exceed verified limit")
 
-            self._config = replace(old, **parsed)
+            for name, value in parsed.items():
+                setattr(fees_config, self._ATTRS[name], value)
+            new = self.get()
             self._audit.record(
                 actor,
                 "FRAUD_CONFIG_UPDATED",
                 "admin changed fraud/limit configuration",
                 old={k: str(v) for k, v in old.as_dict().items()},
-                new={k: str(v) for k, v in self._config.as_dict().items()},
+                new={k: str(v) for k, v in new.as_dict().items()},
             )
-            return self._config
+            return new

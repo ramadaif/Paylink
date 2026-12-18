@@ -1,4 +1,4 @@
-﻿services:
+services:
   db:
     image: postgres:16
     environment:
@@ -26,6 +26,7 @@
       retries: 10
 
   app:
+    image: paylink-app:latest
     build: .
     ports:
       - "8000:8000"

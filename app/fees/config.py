@@ -1,3 +1,4 @@
+import threading
 from decimal import Decimal
 
 # Fee rules (section 2.6 of the brief). All money is Decimal, never float.
@@ -29,3 +30,6 @@ VELOCITY_BLOCK_MINUTES = 10
 BILLER_TIMEOUT_SECONDS = 10
 REQUERY_SCHEDULE_SECONDS = (60, 300, 900)
 NOTIFICATION_MAX_RETRIES = 3
+
+# Guards runtime updates made by the admin API and read by payment/fraud code.
+LOCK = threading.RLock()
