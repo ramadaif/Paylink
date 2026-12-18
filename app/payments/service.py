@@ -1,193 +1,304 @@
 from __future__ import annotations
 
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from decimal import Decimal
+from typing import Protocol
 
-from app.billers.adapters.base import BillerAdapter, BillerResultStatus
+from app.audit.log import AuditLog
+from app.fraud.chain import (
+    FraudCheck,
+    FraudRejected,
+    PaymentContext,
+    build_default_chain,
+)
+from app.fraud.config import FraudConfigStore
+from app.payments.state import Payment
+from app.wallet.accounts import AccountService
+from app.wallet.service import InsufficientFunds, WalletService
 
-from .models import PaymentRecord, PaymentStatus
-from .store import PaymentStore
+# نتايج الـ biller
+PAID, REFUSED, TIMEOUT = "PAID", "REFUSED", "TIMEOUT"
+
+# الـ payments دي مش بتتحسب في الحد اليومي ولا الـ velocity
+INACTIVE_STATES = {"Rejected", "Failed", "Refunded"}
+
+# FR-13: re-query an Unknown payment after 1, 5 and 15 minutes.
+RETRY_DELAYS_SECONDS = (60, 300, 900)
 
 
-class PaymentProcessingError(RuntimeError):
-    pass
+@dataclass(frozen=True)
+class BillerResult:
+    status: str  # PAID / REFUSED / TIMEOUT
+    reason: str | None = None
+
+
+class BillerGateway(Protocol):
+    """زميلك هيعمل adapter حقيقي بالشكل ده لكل biller."""
+
+    def pay(self, biller_id: str, reference: str, amount: Decimal) -> BillerResult: ...
+
+
+class Notifier(Protocol):
+    """الـ Notifications module هيطبّق الشكل ده."""
+
+    def payment_completed(self, account_id: int, payment_id: str) -> None: ...
+
+    def payment_failed(self, account_id: int, reason: str) -> None: ...
 
 
 @dataclass
-class PayOutcome:
-    reference: str
-    status: PaymentStatus
-    held: bool
-    message: str
-    retry_schedule_seconds: list[int]
+class RefundRequest:
+    payment_id: str
+    reason: str
+    requested_by: str
+    status: str = "PENDING"  # PENDING / APPROVED / REJECTED
+    created_at: datetime | None = None
+    decided_by: str | None = None
+    decision_reason: str | None = None
+
+
+class IdempotencyConflict(Exception):
+    """Same key used with different payment data."""
+
+
+class RefundNotAllowed(Exception):
+    pass
 
 
 class PaymentService:
-    """Orchestrates a payment against a biller adapter.
+    def __init__(
+        self,
+        accounts: AccountService,
+        wallets: WalletService,
+        biller: BillerGateway,
+        notifier: Notifier,
+        fraud_chain: FraudCheck | None = None,
+        clock: Callable[[], datetime] = datetime.now,
+        audit: AuditLog | None = None,
+        config_store: FraudConfigStore | None = None,
+    ):
+        self._accounts = accounts
+        self._wallets = wallets
+        self._biller = biller
+        self._notifier = notifier
+        self._clock = clock
+        self._audit = audit if audit is not None else AuditLog()
+        self._config_store = config_store or FraudConfigStore(self._audit)
+        self._fraud = fraud_chain  # None => build from current config per payment
+        self._payments: dict[str, Payment] = {}
+        self._by_key: dict[tuple[int, str], Payment] = {}
+        self._fingerprints: dict[tuple[int, str], str] = {}
+        self._refunds: dict[str, RefundRequest] = {}
+        self._retry_due: dict[str, list[datetime]] = {}
+        self._lock = threading.Lock()
+        self._next_id = 1
 
-    This is the minimum orchestration needed to implement hard case 2 (timeout).
-    The rest of the full flow (real fraud checks, real wallet holds/ledger,
-    notifications, idempotency persistence) plugs into the same state machine.
-    """
-
-    def __init__(self, store: PaymentStore):
-        self.store = store
+    def get(self, payment_id: str) -> Payment:
+        return self._payments[payment_id]
 
     def pay(
         self,
-        *,
-        adapter: BillerAdapter,
-        reference: str,
+        account_id: int,
+        wallet_id: int,
         idempotency_key: str,
-        customer_id: int,
-        biller_name: str,
-        account_ref: str,
-        bill_amount: Decimal,
-        fee_amount: Decimal,
-        agent_id: int | None = None,
-    ) -> PayOutcome:
-        # NOTE: in the full system, idempotency/hold/fraud happen before the
-        # biller call (see sequence diagram). We model the essential states so
-        # the timeout path is correct and testable.
-        payment = self.store.create_payment(
-            reference=reference,
-            idempotency_key=idempotency_key,
-            customer_id=customer_id,
-            biller_name=biller_name,
-            account_ref=account_ref,
-            bill_amount=bill_amount,
-            fee_amount=fee_amount,
-            agent_id=agent_id,
+        biller_id: str,
+        amount: Decimal,
+        fee: Decimal = Decimal("0.00"),
+    ) -> Payment:
+        fingerprint = f"{biller_id}|{amount}|{fee}"
+
+        # 1) idempotency + تسجيل الـ payment (جوه lock علشان الطلبات المتزامنة)
+        with self._lock:
+            existing = self._by_key.get((account_id, idempotency_key))
+            if existing is not None:
+                if self._fingerprints[(account_id, idempotency_key)] != fingerprint:
+                    raise IdempotencyConflict("idempotency key was used with different data")
+                return existing
+            context = self._build_context(account_id, amount)
+            payment = Payment(
+                f"pay-{self._next_id}",
+                amount,
+                account_id=account_id,
+                wallet_id=wallet_id,
+                created_at=self._clock(),
+                fee=fee,
+            )
+            self._next_id += 1
+            self._payments[payment.id] = payment
+            self._by_key[(account_id, idempotency_key)] = payment
+            self._fingerprints[(account_id, idempotency_key)] = fingerprint
+
+        # 2) fraud checks + hold
+        try:
+            self._fraud_for_request().handle(context)
+            self._wallets.hold(wallet_id, payment.id, payment.total)
+        except FraudRejected as e:
+            if e.reason == "VELOCITY_EXCEEDED":
+                self._accounts.block(
+                    account_id,
+                    e.reason,
+                    actor="fraud",
+                    duration_minutes=self._config_store.get().velocity_block_minutes,
+                )
+            return self._reject(payment, e.reason)
+        except InsufficientFunds:
+            return self._reject(payment, "INSUFFICIENT_FUNDS")
+        payment.funds_held()
+
+        # 3) نكلّم الـ biller
+        payment.send_to_biller()
+        try:
+            result = self._biller.pay(biller_id, payment.id, amount)
+        except TimeoutError:
+            result = BillerResult(TIMEOUT)
+
+        # 4) نتعامل مع النتيجة
+        if result.status == PAID:
+            return self._complete(payment)
+        if result.status == REFUSED:
+            return self._fail(payment, result.reason or "BILLER_REFUSED")
+
+        # Unknown: الفلوس تفضل held، ومنرجّعش حاجة تلقائيًا
+        payment.timeout()
+        self._retry_due[payment.id] = [
+            self._clock() + timedelta(seconds=d) for d in RETRY_DELAYS_SECONDS
+        ]
+        return payment
+
+    def _complete(self, payment: Payment) -> Payment:
+        payment.biller_confirmed()
+        self._wallets.capture(payment.wallet_id, payment.id)
+        self._notifier.payment_completed(payment.account_id, payment.id)
+        return payment
+
+    def _fail(self, payment: Payment, reason: str) -> Payment:
+        payment.reason = reason
+        payment.biller_refused()
+        self._wallets.release(payment.wallet_id, payment.id, reason=reason)
+        payment.refund()
+        self._notifier.payment_failed(payment.account_id, reason)
+        return payment
+
+    # ---------- resolving Unknown (FR-13) ----------
+    def confirm(self, payment_id: str) -> Payment:
+        return self._complete(self.get(payment_id))
+
+    def refuse(self, payment_id: str, reason: str) -> Payment:
+        return self._fail(self.get(payment_id), reason or "BILLER_REFUSED")
+
+    def requery(self, payment_id: str, attempt_no: int) -> Payment:
+        if attempt_no < 1 or attempt_no > len(RETRY_DELAYS_SECONDS):
+            raise ValueError("attempt must be 1-3")
+        payment = self.get(payment_id)
+        if payment.state_name != "Unknown":
+            return payment
+
+        result: dict = {"status": "NO_ANSWER"}
+        query = getattr(self._biller, "query", None)
+        if callable(query):
+            result = query(payment.id) or result
+        status = str(result.get("status", "NO_ANSWER")).upper()
+        self._audit.record(
+            "biller",
+            "PAYMENT_REQUERY",
+            f"attempt {attempt_no}: {status}",
+            payment_id=payment.id,
         )
+        due = self._retry_due.get(payment.id, [])
+        if due:
+            due.pop(0)
 
-        # If we already have a final/known result for this reference, return it.
-        if payment.status != PaymentStatus.INITIATED:
-            return self._outcome(payment)
+        if status in {"PAID", "CONFIRMED", "SUCCESS"}:
+            return self._complete(payment)
+        if status in {"REFUSED", "FAILED", "NOT_FOUND"}:
+            return self._fail(payment, result.get("reason") or "BILLER_NOT_FOUND")
+        return payment  # still Unknown, still held
 
-        # Funds held before calling the biller (US-12). (Real wallet ledger is
-        # owned by the Wallet module; here we record the hold state.)
-        self.store.hold_funds(reference)
-        self.store.mark_sent_to_biller(reference)
+    def retry_schedule(self, payment_id: str) -> list[datetime]:
+        return list(self._retry_due.get(payment_id, []))
 
-        result = adapter.pay(
-            reference=reference,
-            account_ref=account_ref,
-            amount=Decimal(str(bill_amount)),
+    # ---------- refunds (FR-27 / US-28) ----------
+    def get_refund(self, payment_id: str) -> RefundRequest:
+        return self._refunds[payment_id]
+
+    def request_refund(self, payment_id: str, reason: str, requested_by: str) -> RefundRequest:
+        payment = self.get(payment_id)
+        if payment.state_name != "Completed":
+            raise RefundNotAllowed("only a Completed payment can be refunded")
+        if payment.id in self._refunds:
+            raise RefundNotAllowed("a refund request already exists for this payment")
+        request = RefundRequest(payment.id, reason, requested_by, created_at=self._clock())
+        self._refunds[payment.id] = request
+        self._audit.record(requested_by, "REFUND_REQUESTED", reason, payment_id=payment.id)
+        return request
+
+    def approve_refund(self, payment_id: str, actor: str = "support") -> RefundRequest:
+        request = self.get_refund(payment_id)
+        if request.status != "PENDING":
+            raise RefundNotAllowed(f"refund request is {request.status}")
+        payment = self.get(payment_id)
+        if payment.state_name != "Completed":
+            raise RefundNotAllowed("payment is no longer Completed")
+        self._wallets.refund(
+            payment.wallet_id,
+            payment.id,
+            payment.total,
+            actor=actor,
+            reason=request.reason,
         )
+        request.status = "APPROVED"
+        request.decided_by = actor
+        self._audit.record(
+            actor,
+            "REFUND_APPROVED",
+            request.reason,
+            payment_id=payment.id,
+            amount=str(payment.total),
+        )
+        return request
 
-        if result.status == BillerResultStatus.CONFIRMED:
-            payment = self.store.mark_completed(
-                reference,
-                cause="biller confirmed",
-                provider_reference=result.provider_reference,
-            )
-        elif result.status == BillerResultStatus.REFUSED:
-            payment = self.store.mark_failed(
-                reference,
-                cause="biller refused",
-                reason=result.reason or "refused",
-                provider_reference=result.provider_reference,
-            )
-            # Real flow: release hold then move to REFUNDED (see refund sequence).
-            payment = self.store.mark_refunded(reference, cause="hold released after biller refusal")
-        elif result.status == BillerResultStatus.TIMEOUT:
-            # HARD CASE 2 / US-13:
-            # - payment becomes Unknown
-            # - money stays held (no refund, no charge settlement)
-            # - customer is told it is being processed
-            # - re-queries scheduled at 1, 5, 15 minutes (max 3)
-            payment = self.store.mark_unknown_timeout(
-                reference,
-                cause="no answer within 10s timeout (biller took too long)",
-            )
-        elif result.status == BillerResultStatus.ACCEPTED:
-            # Async biller (TopUpNet): accepted now, final result comes by callback.
-            payment = self.store.get_by_reference(reference)
-            if result.provider_reference:
-                payment.provider_reference = result.provider_reference
-        else:
-            # Transport/error: treat as Unknown-safe for now? No - only timeout
-            # is defined as Unknown by the brief. We mark failed+refunded as a
-            # conservative non-timeout error path.
-            payment = self.store.mark_failed(reference, cause="biller error", reason=result.reason or "error")
-            payment = self.store.mark_refunded(reference, cause="hold released after biller error")
+    def reject_refund(
+        self, payment_id: str, actor: str = "support", reason: str = "refund rejected"
+    ) -> RefundRequest:
+        request = self.get_refund(payment_id)
+        if request.status != "PENDING":
+            raise RefundNotAllowed(f"refund request is {request.status}")
+        request.status = "REJECTED"
+        request.decided_by = actor
+        request.decision_reason = reason
+        self._audit.record(actor, "REFUND_REJECTED", reason, payment_id=payment_id)
+        return request
 
-        return self._outcome(payment)
+    def _reject(self, payment: Payment, reason: str) -> Payment:
+        payment.reason = reason
+        payment.reject()
+        self._notifier.payment_failed(payment.account_id, reason)
+        return payment
 
-    def requery_unknown_payment(self, *, adapter: BillerAdapter, reference: str, attempt_no: int) -> PayOutcome:
-        """US-13: re-query an Unknown payment (scheduled at +1/+5/+15 min, max 3).
+    def _fraud_for_request(self) -> FraudCheck:
+        # Build from the current config so admin edits apply without redeploy.
+        return self._fraud or build_default_chain(self._config_store.get())
 
-        - If biller confirms: Unknown -> Completed (hold becomes final charge).
-        - If biller refuses / confirms not received: Unknown -> Failed -> Refunded.
-        - If no answer / timeout / still unknown: record NO_ANSWER and KEEP Unknown.
-          Money stays held. No automatic refund.
-        """
-        payment = self.store.get_by_reference(reference)
-        if payment is None:
-            raise PaymentProcessingError("payment not found")
-        if payment.status != PaymentStatus.UNKNOWN:
-            # Idempotent / safe: already resolved (e.g. by callback or reconciliation).
-            return self._outcome(payment)
-
-        # Only 3 re-queries allowed.
-        if attempt_no < 1 or attempt_no > 3:
-            raise PaymentProcessingError("re-query attempt must be between 1 and 3")
-
-        result = adapter.query_payment(reference=reference)
-
-        if result.status == BillerResultStatus.CONFIRMED:
-            self.store.record_requery_result(reference, attempt_no, result="CONFIRMED")
-            payment = self.store.mark_completed(
-                reference,
-                cause=f"re-query attempt {attempt_no}: biller confirmed payment received",
-                provider_reference=result.provider_reference,
-            )
-            # hold becomes final charge (wallet settlement owned by Wallet module)
-            return self._outcome(payment)
-
-        if result.status == BillerResultStatus.REFUSED:
-            # Biller explicitly says not paid / refused / not found.
-            self.store.record_requery_result(reference, attempt_no, result="REFUSED")
-            payment = self.store.mark_failed(
-                reference,
-                cause=f"re-query attempt {attempt_no}: biller confirmed payment not received",
-                reason=result.reason or "not_received",
-                provider_reference=result.provider_reference,
-            )
-            payment = self.store.mark_refunded(reference, cause="hold released after confirmed non-receipt")
-            return self._outcome(payment)
-
-        # TIMEOUT / ERROR / unknown answer => no answer. Keep Unknown, keep hold.
-        # IMPORTANT (US-13 scenario 4): never auto-refund on no-answer.
-        self.store.record_requery_result(reference, attempt_no, result="NO_ANSWER")
-        payment = self.store.get_by_reference(reference)
-        assert payment is not None
-        return self._outcome(payment)
-
-    def get_status(self, reference: str) -> PayOutcome:
-        payment = self.store.get_by_reference(reference)
-        if payment is None:
-            raise PaymentProcessingError("payment not found")
-        return self._outcome(payment)
-
-    def _outcome(self, payment: PaymentRecord) -> PayOutcome:
-        if payment.status == PaymentStatus.UNKNOWN:
-            message = "Payment is being processed. We will confirm the result shortly."
-        elif payment.status == PaymentStatus.COMPLETED:
-            message = "Payment completed."
-        elif payment.status == PaymentStatus.REFUNDED:
-            message = "Payment failed and the held amount was released."
-        elif payment.status == PaymentStatus.FAILED:
-            message = "Payment failed."
-        elif payment.status == PaymentStatus.REJECTED:
-            message = "Payment rejected."
-        else:
-            message = f"Payment status: {payment.status.value}"
-
-        return PayOutcome(
-            reference=payment.reference,
-            status=payment.status,
-            held=payment.held,
-            message=message,
-            retry_schedule_seconds=[t.scheduled_for_seconds for t in payment.retry_tasks],
+    def _build_context(self, account_id: int, amount: Decimal) -> PaymentContext:
+        now = self._clock()
+        account = self._accounts.get(account_id)
+        mine = [
+            p for p in self._payments.values()
+            if p.account_id == account_id and p.state_name not in INACTIVE_STATES
+        ]
+        spent_today = sum(
+            (p.amount for p in mine if p.created_at.date() == now.date()),
+            Decimal("0.00"),
+        )
+        window = self._config_store.get().velocity_window_seconds
+        last_minute = sum(1 for p in mine if now - p.created_at <= timedelta(seconds=window))
+        return PaymentContext(
+            amount=amount,
+            account_status=self._accounts.status_of(account_id),
+            verification_level=account.verification_level,
+            spent_today=spent_today,
+            payments_last_minute=last_minute,
         )
