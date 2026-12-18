@@ -7,6 +7,7 @@ from fastapi import FastAPI
 
 from app.api.wallet_payments import router as wallet_payments_router
 from app.billers.router import router as billers_router
+from app.fees.router import router as fees_router
 from app.migrate import run_migrations
 from app.notifications.broker import run_consumer
 from app.notifications.dispatcher import events
@@ -49,5 +50,6 @@ def health():
 
 app.include_router(billers_router)
 app.include_router(wallet_payments_router)
+app.include_router(fees_router)
 app.include_router(payments_router)
 app.include_router(reconciliation_router)

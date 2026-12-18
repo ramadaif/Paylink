@@ -1,14 +1,10 @@
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from app.fees import config
-from app.fees.strategies import (
-    FeeStrategy,
-    FixedFee,
-    PercentageFee,
-    TieredFee,
-)
+from app.fees.strategies import FeeStrategy, FixedFee, PercentageFee, TieredFee
 
+# Fee rules (section 2.6 of the brief). All money is Decimal, never float.
 STRATEGIES: dict[str, FeeStrategy] = {
     "electricity": FixedFee(),
     "water": FixedFee(),
@@ -17,39 +13,40 @@ STRATEGIES: dict[str, FeeStrategy] = {
     "internet": TieredFee(),
 }
 
+# The payment and biller APIs may pass a biller name instead of a service type.
+ALIASES = {
+    "electroco": "electricity",
+    "aquaco": "water",
+    "topupnet": "mobile",
+    "mobile_topup": "mobile",
+}
 
-def promotion_active(biller, today):
-    promotion = config.PROMOTION
 
-    if promotion["biller"] != biller:
+def _category(name: str) -> str:
+    key = (name or "").strip().lower()
+    return ALIASES.get(key, key)
+
+
+def _promotion_active(biller: str, today: date) -> bool:
+    promo = config.PROMOTION
+    if promo["biller"] is None or promo["start"] is None or promo["end"] is None:
         return False
-
-    if promotion["start"] is None or promotion["end"] is None:
+    if not (promo["start"] <= today <= promo["end"]):
         return False
+    return _category(promo["biller"]) == _category(biller)
 
-    return promotion["start"] <= today <= promotion["end"]
 
-
-def calculate_fee(biller, amount, today=None):
-    if today is None:
-        today = date.today()
-
-    biller = (biller or "").strip().lower()
-
-    if promotion_active(biller, today):
+def calculate_fee(biller: str, amount, today: date | None = None) -> Decimal:
+    today = today or date.today()
+    if _promotion_active(biller, today):
         return Decimal("0.00")
-
-    category = config.BILLER_CATEGORIES.get(biller, biller)
-
+    category = _category(biller)
     if category not in STRATEGIES:
-        raise ValueError(f"No fee rule for service '{biller}'")
-
-    amount = Decimal(str(amount))
-
-    return STRATEGIES[category].calculate(amount)
+        raise KeyError(f"unknown service '{biller}'")
+    return STRATEGIES[category].calculate(Decimal(str(amount)))
 
 
-def calculate_commission(fee):
-    commission = Decimal(str(fee)) * config.COMMISSION_RATE
-
-    return commission.quantize(Decimal("0.01"))
+def calculate_commission(fee: Decimal) -> Decimal:
+    return (Decimal(str(fee)) * config.COMMISSION_RATE).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
