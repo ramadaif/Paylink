@@ -33,6 +33,7 @@
       DATABASE_URL: postgresql://paylink:paylink_dev@db:5432/paylink
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
       ELECTROCO_BASE_URL: http://electroco-mock:9001
+      TOPUPNET_BASE_URL: http://topupnet-mock:9002
       AQUACO_BASE_URL: http://aquaco-mock:9003
       BILLER_TIMEOUT_SECONDS: "10"
       # Set to true to demo hard case 5.
@@ -41,6 +42,8 @@
       db:
         condition: service_healthy
       electroco-mock:
+        condition: service_started
+      topupnet-mock:
         condition: service_started
       aquaco-mock:
         condition: service_started
@@ -81,6 +84,24 @@
           "python",
           "-c",
           "import urllib.request; urllib.request.urlopen('http://localhost:9001/health')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  topupnet-mock:
+    build: .
+    command:
+      ["uvicorn", "mocks.topupnet.app:app", "--host", "0.0.0.0", "--port", "9002"]
+    ports:
+      - "9002:9002"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:9002/health')",
         ]
       interval: 10s
       timeout: 5s
