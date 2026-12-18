@@ -1,9 +1,7 @@
+import pytest
 from datetime import date
 from decimal import Decimal
-
-import pytest
 from fastapi.testclient import TestClient
-
 from app.billers.adapters.base import BillerPayResult, BillerResultStatus
 from app.fees import config
 from app.fees.service import calculate_fee
@@ -26,7 +24,9 @@ class Factory:
 def client():
     reset_payment_store()
     app.dependency_overrides[get_biller_factory] = Factory
+
     yield TestClient(app)
+
     app.dependency_overrides.pop(get_biller_factory)
 
 
@@ -39,6 +39,7 @@ def pay(client, **extra):
         "bill_amount": "150.00",
         **extra,
     }
+
     return client.post("/payments/pay-bill", json=body)
 
 
@@ -51,21 +52,29 @@ def test_promotion_applies_to_one_biller_only(monkeypatch):
     monkeypatch.setitem(config.PROMOTION, "biller", "aquaco")
     monkeypatch.setitem(config.PROMOTION, "start", date(2026, 12, 1))
     monkeypatch.setitem(config.PROMOTION, "end", date(2026, 12, 31))
+
     day = date(2026, 12, 18)
+
     assert calculate_fee("AquaCo", "150.00", today=day) == Decimal("0.00")
     assert calculate_fee("ElectroCo", "150.00", today=day) == Decimal("2.50")
 
 
 def test_server_calculates_the_fee_and_ignores_the_client(client):
-    assert pay(client, fee_amount="0").status_code == 200
+    response = pay(client, fee_amount="0")
+    assert response.status_code == 200
+
     payment = get_payment_store().get_by_reference("F1")
+
     assert payment.fee_amount == Decimal("2.50")
     assert payment.total_amount == Decimal("152.50")
     assert payment.commission_amount is None
 
 
 def test_agent_commission_is_recorded_on_completion(client):
-    assert pay(client, agent_id=7).status_code == 200
+    response = pay(client, agent_id=7)
+    assert response.status_code == 200
+
     payment = get_payment_store().get_by_reference("F1")
+
     assert payment.agent_id == 7
     assert payment.commission_amount == Decimal("1.00")

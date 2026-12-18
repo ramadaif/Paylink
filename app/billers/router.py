@@ -1,8 +1,5 @@
-from __future__ import annotations
-
-from typing import Annotated
-
 from fastapi import APIRouter, Depends, Header, HTTPException, status
+from .store import BillerCatalogStore, get_catalog_store
 
 from .schemas import (
     BillerCreate,
@@ -13,46 +10,68 @@ from .schemas import (
     BillerServiceUpdate,
     BillerUpdate,
 )
-from .store import BillerCatalogStore, get_catalog_store
+
 
 router = APIRouter()
 
 
-def require_admin(x_user_role: str = Header(default="customer", alias="X-User-Role")) -> str:
-    """Only admins can manage billers (US-06)."""
+def require_admin(
+    x_user_role: str = Header(default="customer", alias="X-User-Role")
+):
     if x_user_role.strip().lower() != "admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role required")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin role required"
+        )
+
     return x_user_role
 
 
-# ---------- Customer endpoints (US-07) ----------
+# Customer endpoints
 
 @router.get("/billers", response_model=list[BillerListItem])
-def list_billers(store: Annotated[BillerCatalogStore, Depends(get_catalog_store)]):
-    """List active billers and their service types."""
+def list_billers(
+    store: BillerCatalogStore = Depends(get_catalog_store)
+):
     result = []
-    for biller in store.list_billers(active_only=True):
-        service_types = [s.service_type for s in biller.services if s.active]
-        result.append(
-            {
-                "id": biller.id,
-                "name": biller.name,
-                "active": biller.active,
-                "service_types": service_types,
-            }
-        )
+    billers = store.list_billers(active_only=True)
+
+    for biller in billers:
+        service_types = []
+
+        for service in biller.services:
+            if service.active:
+                service_types.append(service.service_type)
+
+        result.append({
+            "id": biller.id,
+            "name": biller.name,
+            "active": biller.active,
+            "service_types": service_types,
+        })
+
     return result
 
 
 @router.get("/billers/{biller_id}", response_model=BillerOut)
-def get_biller(biller_id: int, store: Annotated[BillerCatalogStore, Depends(get_catalog_store)]):
-    """Get one active biller with required fields and min/max amounts."""
+def get_biller(
+    biller_id: int,
+    store: BillerCatalogStore = Depends(get_catalog_store)
+):
     biller = store.get_active_biller(biller_id)
-    if biller is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Biller not found")
 
-    # Show only active services to customers.
-    active_services = [s for s in biller.services if s.active]
+    if biller is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Biller not found"
+        )
+
+    active_services = []
+
+    for service in biller.services:
+        if service.active:
+            active_services.append(service)
+
     return {
         "id": biller.id,
         "name": biller.name,
@@ -62,11 +81,16 @@ def get_biller(biller_id: int, store: Annotated[BillerCatalogStore, Depends(get_
     }
 
 
-# ---------- Admin endpoints (US-06) ----------
+# Admin endpoints
 
-@router.get("/admin/billers", response_model=list[BillerOut], dependencies=[Depends(require_admin)])
-def admin_list_billers(store: Annotated[BillerCatalogStore, Depends(get_catalog_store)]):
-    """List all billers (including disabled)."""
+@router.get(
+    "/admin/billers",
+    response_model=list[BillerOut],
+    dependencies=[Depends(require_admin)]
+)
+def admin_list_billers(
+    store: BillerCatalogStore = Depends(get_catalog_store)
+):
     return store.list_billers(active_only=False)
 
 
@@ -74,92 +98,153 @@ def admin_list_billers(store: Annotated[BillerCatalogStore, Depends(get_catalog_
     "/admin/billers",
     response_model=BillerOut,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(require_admin)]
 )
-def create_biller(payload: BillerCreate, store: Annotated[BillerCatalogStore, Depends(get_catalog_store)]):
+def create_biller(
+    payload: BillerCreate,
+    store: BillerCatalogStore = Depends(get_catalog_store)
+):
     try:
+        services = []
+
+        for service in payload.services:
+            services.append(service.model_dump())
+
         return store.create_biller(
             name=payload.name,
             protocol=payload.protocol,
             active=payload.active,
-            services=[s.model_dump() for s in payload.services],
+            services=services
         )
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error)
+        ) from error
 
 
-@router.patch("/admin/billers/{biller_id}", response_model=BillerOut, dependencies=[Depends(require_admin)])
+@router.patch(
+    "/admin/billers/{biller_id}",
+    response_model=BillerOut,
+    dependencies=[Depends(require_admin)]
+)
 def update_biller(
     biller_id: int,
     payload: BillerUpdate,
-    store: Annotated[BillerCatalogStore, Depends(get_catalog_store)],
+    store: BillerCatalogStore = Depends(get_catalog_store)
 ):
     try:
-        return store.update_biller(biller_id, **payload.model_dump(exclude_none=True))
-    except KeyError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Biller not found") from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        data = payload.model_dump(exclude_none=True)
+        return store.update_biller(biller_id, **data)
+
+    except KeyError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Biller not found"
+        ) from error
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error)
+        ) from error
 
 
-@router.post("/admin/billers/{biller_id}/disable", response_model=BillerOut, dependencies=[Depends(require_admin)])
-def disable_biller(biller_id: int, store: Annotated[BillerCatalogStore, Depends(get_catalog_store)]):
-    """Disable a biller (keeps history, blocks new payments)."""
+@router.post(
+    "/admin/billers/{biller_id}/disable",
+    response_model=BillerOut,
+    dependencies=[Depends(require_admin)]
+)
+def disable_biller(
+    biller_id: int,
+    store: BillerCatalogStore = Depends(get_catalog_store)
+):
     try:
         return store.disable_biller(biller_id)
-    except KeyError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Biller not found") from exc
+
+    except KeyError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Biller not found"
+        ) from error
 
 
 @router.post(
     "/admin/billers/{biller_id}/services",
     response_model=BillerServiceOut,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(require_admin)]
 )
 def add_service(
     biller_id: int,
     payload: BillerServiceCreate,
-    store: Annotated[BillerCatalogStore, Depends(get_catalog_store)],
+    store: BillerCatalogStore = Depends(get_catalog_store)
 ):
     try:
         return store.add_service(biller_id, payload.model_dump())
-    except KeyError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Biller not found") from exc
+
+    except KeyError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Biller not found"
+        ) from error
 
 
 @router.patch(
     "/admin/billers/{biller_id}/services/{service_id}",
     response_model=BillerServiceOut,
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(require_admin)]
 )
 def update_service(
     biller_id: int,
     service_id: int,
     payload: BillerServiceUpdate,
-    store: Annotated[BillerCatalogStore, Depends(get_catalog_store)],
+    store: BillerCatalogStore = Depends(get_catalog_store)
 ):
     try:
-        return store.update_service(biller_id, service_id, payload.model_dump(exclude_none=True))
-    except KeyError as exc:
-        detail = "Biller not found" if "biller" in str(exc) else "Service not found"
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        data = payload.model_dump(exclude_none=True)
+
+        return store.update_service(biller_id, service_id, data)
+
+    except KeyError as error:
+        if "biller" in str(error):
+            detail = "Biller not found"
+        else:
+            detail = "Service not found"
+
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=detail
+        ) from error
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error)
+        ) from error
 
 
 @router.post(
     "/admin/billers/{biller_id}/services/{service_id}/disable",
     response_model=BillerServiceOut,
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(require_admin)]
 )
 def disable_service(
     biller_id: int,
     service_id: int,
-    store: Annotated[BillerCatalogStore, Depends(get_catalog_store)],
+    store: BillerCatalogStore = Depends(get_catalog_store)
 ):
     try:
         return store.disable_service(biller_id, service_id)
-    except KeyError as exc:
-        detail = "Biller not found" if "biller" in str(exc) else "Service not found"
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail) from exc
+
+    except KeyError as error:
+        if "biller" in str(error):
+            detail = "Biller not found"
+        else:
+            detail = "Service not found"
+
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=detail
+        ) from error

@@ -1,7 +1,5 @@
-from decimal import Decimal
-
 import httpx
-
+from decimal import Decimal
 from app.billers.adapters.base import BillerResultStatus
 from app.billers.adapters.electroco import ElectroCoAdapter
 from app.billers.factory import BillerAdapterFactory, BillerConfig
@@ -45,9 +43,6 @@ class _TimeoutTransport(httpx.BaseTransport):
 
 
 def test_electroco_timeout_returns_timeout_status():
-    # Hard case 2: ElectroCo takes 12s to answer; timeout is 10s.
-    # The adapter must map a timeout to TIMEOUT so the payment can become Unknown
-    # (money stays held, no auto-refund) per US-13.
     adapter = ElectroCoAdapter(
         base_url="http://electroco-mock",
         timeout_seconds=10.0,

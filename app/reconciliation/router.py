@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 from decimal import Decimal
@@ -7,8 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.payments.store import PaymentStore, get_payment_store
-
 from .service import ReconciliationError, run_reconciliation
+
 
 router = APIRouter()
 
@@ -41,24 +42,30 @@ def reconcile(
     payload: ReconcileRequest,
     store: Annotated[PaymentStore, Depends(get_payment_store)],
 ):
-    """Run reconciliation for one biller settlement file (US-26)."""
     try:
         report = run_reconciliation(
-            store=store,
-            biller_name=payload.biller_name,
-            business_date=payload.business_date,
-            raw_records=payload.records,
+            store,
+            payload.biller_name,
+            payload.business_date,
+            payload.records,
         )
-    except ReconciliationError as exc:
-        # Invalid file: stop run, no changes.
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except ReconciliationError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        ) from error
+
+    differences = []
+
+    for difference in report.differences:
+        differences.append(DifferenceOut(**difference.__dict__))
 
     return ReconcileResponse(
         biller_name=report.biller_name,
         business_date=report.business_date,
         total_settlement_records=report.total_settlement_records,
         matched=report.matched,
-        differences=[DifferenceOut(**d.__dict__) for d in report.differences],
+        differences=differences,
         resolved=report.resolved,
     )
 
@@ -68,26 +75,44 @@ def daily_totals(
     date: str,
     store: Annotated[PaymentStore, Depends(get_payment_store)],
 ):
-    """Daily totals for admin dashboard (US-27)."""
-    # Simple filter by created_at date (YYYY-MM-DD).
-    payments = [p for p in store.list_payments() if p.created_at.date().isoformat() == date]
+    payments = []
 
-    completed = [p for p in payments if p.status.value == "COMPLETED"]
-    failed = [p for p in payments if p.status.value in {"FAILED", "REFUNDED"}]
+    for payment in store.list_payments():
+        if payment.created_at.date().isoformat() == date:
+            payments.append(payment)
 
-    fees_earned = sum((p.fee_amount for p in completed), start=Decimal("0.00"))
-    total_value = sum((p.total_amount for p in completed), start=Decimal("0.00"))
+    completed = []
+    failed = []
 
-    failures_by_biller: dict[str, int] = {}
-    for p in failed:
-        failures_by_biller[p.biller_name] = failures_by_biller.get(p.biller_name, 0) + 1
+    for payment in payments:
+        if payment.status.value == "COMPLETED":
+            completed.append(payment)
+        elif payment.status.value in {"FAILED", "REFUNDED"}:
+            failed.append(payment)
+
+    fees_earned = Decimal("0.00")
+    total_value = Decimal("0.00")
+
+    for payment in completed:
+        fees_earned += payment.fee_amount
+        total_value += payment.total_amount
+
+    failures_by_biller = {}
+
+    for payment in failed:
+        biller = payment.biller_name
+
+        if biller in failures_by_biller:
+            failures_by_biller[biller] += 1
+        else:
+            failures_by_biller[biller] = 1
 
     return {
         "date": date,
         "payments_count": len(completed),
         "payments_value": str(total_value),
         "fees_earned": str(fees_earned),
-        "commissions_paid": "0.00",  # commission tracking is handled in Wallet/Payments; reported here when available
+        "commissions_paid": "0.00",
         "failures_count": len(failed),
         "failures_by_biller": failures_by_biller,
     }

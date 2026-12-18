@@ -1,5 +1,4 @@
 from decimal import Decimal
-
 from app.billers.adapters.base import BillerPayResult, BillerResultStatus
 from app.payments.service import PaymentService
 from app.payments.store import PaymentStore
@@ -11,12 +10,17 @@ class RecordingAdapter:
 
     def pay(self, *, reference, account_ref, amount):
         self.amounts.append(amount)
-        return BillerPayResult(status=BillerResultStatus.CONFIRMED)
+
+        return BillerPayResult(
+            status=BillerResultStatus.CONFIRMED
+        )
 
 
-def test_biller_receives_the_bill_amount_without_the_paylink_fee():
+def test_biller_receives_bill_amount_without_paylink_fee():
     adapter = RecordingAdapter()
-    PaymentService(PaymentStore()).pay(
+    payment_service = PaymentService(PaymentStore())
+
+    payment_service.pay(
         adapter=adapter,
         reference="R1",
         idempotency_key="K1",
@@ -26,4 +30,5 @@ def test_biller_receives_the_bill_amount_without_the_paylink_fee():
         bill_amount=Decimal("150.00"),
         fee_amount=Decimal("2.50"),
     )
+
     assert adapter.amounts == [Decimal("150.00")]

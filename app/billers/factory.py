@@ -1,8 +1,5 @@
-﻿from __future__ import annotations
-
-from dataclasses import dataclass
+﻿from dataclasses import dataclass
 from typing import Any
-
 from .adapters.aquaco import AquaCoAdapter
 from .adapters.base import BillerAdapter
 from .adapters.electroco import ElectroCoAdapter
@@ -20,35 +17,39 @@ class BillerConfig:
 
 
 class BillerAdapterFactory:
-    """Returns the right adapter for a biller name."""
 
-    def __init__(self, configs: dict[str, BillerConfig] | None = None):
-        self._configs: dict[str, BillerConfig] = {}
-        for cfg in (configs or {}).values():
-            self.register(cfg)
+    def __init__(self, configs=None):
+        self.configs = {}
 
-    def register(self, config: BillerConfig) -> None:
-        self._configs[config.name.lower()] = config
+        if configs:
+            for config in configs.values():
+                self.register(config)
 
-    def for_biller(self, name: str) -> BillerAdapter:
-        key = name.lower()
-        if key not in self._configs:
+    def register(self, config):
+        self.configs[config.name.lower()] = config
+
+    def for_biller(self, name):
+        name = name.lower()
+
+        if name not in self.configs:
             raise KeyError(f"No biller adapter configured for '{name}'")
 
-        cfg = self._configs[key]
-        adapter = cfg.adapter.lower()
-        options = cfg.options or {}
+        config = self.configs[name]
 
-        if adapter in {"electroco", "electroco_v1"}:
-            return ElectroCoAdapter(base_url=cfg.base_url, timeout_seconds=cfg.timeout_seconds)
+        if config.adapter == "electroco" or config.adapter == "electroco_v1":
+            return ElectroCoAdapter(config.base_url, config.timeout_seconds)
 
-        if adapter in {"electroco_v2"}:
-            secret = str(options.get("secret", ""))
-            return ElectroCoV2Adapter(base_url=cfg.base_url, timeout_seconds=cfg.timeout_seconds, secret=secret)
+        elif config.adapter == "electroco_v2":
+            secret = config.options.get("secret", "") if config.options else ""
+            return ElectroCoV2Adapter(
+                config.base_url, config.timeout_seconds, secret
+            )
 
-        if adapter in {"topupnet", "topupnet_async"}:
-            return TopUpNetAdapter(base_url=cfg.base_url, timeout_seconds=cfg.timeout_seconds)
-        if adapter in {"aquaco", "aquaco_xml"}:
-            return AquaCoAdapter(base_url=cfg.base_url, timeout_seconds=cfg.timeout_seconds)
+        elif config.adapter == "topupnet" or config.adapter == "topupnet_async":
+            return TopUpNetAdapter(config.base_url, config.timeout_seconds)
 
-        raise KeyError(f"Unknown adapter type '{cfg.adapter}' for biller '{name}'")
+        elif config.adapter == "aquaco" or config.adapter == "aquaco_xml":
+            return AquaCoAdapter(config.base_url, config.timeout_seconds)
+
+        else:
+            raise KeyError(f"Unknown adapter type '{config.adapter}' for biller '{name}'")

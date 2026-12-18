@@ -18,8 +18,10 @@ class FakeProvider(NotificationProvider):
 
     def send(self, recipient, message):
         self.calls += 1
+
         if self.calls <= self.failures:
             raise ProviderError("provider down")
+
         self.sent.append((recipient, message))
 
 
@@ -29,47 +31,54 @@ class BrokenObserver(NotificationObserver):
 
 
 def test_sent_on_first_try():
-    result = send_with_retry(FakeProvider(), "sara", "hello")
+    provider = FakeProvider()
+
+    result = send_with_retry(provider, "sara", "hello")
+
     assert result.status == "sent"
     assert result.attempts == 1
 
 
 def test_retry_then_success():
-    result = send_with_retry(FakeProvider(failures=2), "sara", "hello")
+    provider = FakeProvider(failures=2)
+
+    result = send_with_retry(provider, "sara", "hello")
+
     assert result.status == "sent"
     assert result.attempts == 3
 
 
 def test_undelivered_after_three_retries():
-    result = send_with_retry(FakeProvider(failures=99), "sara", "hello")
+    provider = FakeProvider(failures=99)
+
+    result = send_with_retry(provider, "sara", "hello")
+
     assert result.status == "undelivered"
     assert result.attempts == 4
 
 
 def test_payment_completes_even_if_sms_provider_down():
-    # Hard case 5: a notification failure never stops the payment.
     sms = FakeProvider(failures=99)
     service = NotificationService([sms])
+
     events = PaymentEvents()
     events.attach(service)
-
-    events.notify("PAY-1", "Completed", "sara")  # must not raise
-
+    events.notify("PAY-1", "Completed", "sara")
     assert sms.calls == 4
     assert service.history[0].status == "undelivered"
 
 
 def test_failed_payment_message_contains_reason():
     sms = FakeProvider()
+    service = NotificationService([sms])
+
     events = PaymentEvents()
-    events.attach(NotificationService([sms]))
-
+    events.attach(service)
     events.notify("PAY-2", "Failed", "sara", "amount above the bill")
-
     assert "amount above the bill" in sms.sent[0][1]
 
 
 def test_broken_observer_does_not_stop_the_publisher():
     events = PaymentEvents()
     events.attach(BrokenObserver())
-    events.notify("PAY-3", "Completed", "sara")  # must not raise
+    events.notify("PAY-3", "Completed", "sara")

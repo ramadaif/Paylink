@@ -1,4 +1,3 @@
-from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -17,20 +16,37 @@ class PaymentStatus(str, Enum):
     REFUNDED = "REFUNDED"
 
 
-# Allowed transitions (section 2.5 / US-11). Used to keep the timeout path honest.
-ALLOWED_TRANSITIONS: dict[PaymentStatus, set[PaymentStatus]] = {
-    PaymentStatus.INITIATED: {PaymentStatus.FUNDS_HELD, PaymentStatus.REJECTED},
-    PaymentStatus.FUNDS_HELD: {PaymentStatus.SENT_TO_BILLER},
-    PaymentStatus.SENT_TO_BILLER: {PaymentStatus.COMPLETED, PaymentStatus.FAILED, PaymentStatus.UNKNOWN},
-    PaymentStatus.UNKNOWN: {PaymentStatus.COMPLETED, PaymentStatus.FAILED},
-    PaymentStatus.FAILED: {PaymentStatus.REFUNDED},
-    PaymentStatus.COMPLETED: set(),
-    PaymentStatus.REJECTED: set(),
-    PaymentStatus.REFUNDED: set(),
+ALLOWED_TRANSITIONS = {
+    PaymentStatus.INITIATED: [
+        PaymentStatus.FUNDS_HELD,
+        PaymentStatus.REJECTED,
+    ],
+    PaymentStatus.FUNDS_HELD: [
+        PaymentStatus.SENT_TO_BILLER,
+    ],
+    PaymentStatus.SENT_TO_BILLER: [
+        PaymentStatus.COMPLETED,
+        PaymentStatus.FAILED,
+        PaymentStatus.UNKNOWN,
+    ],
+    PaymentStatus.UNKNOWN: [
+        PaymentStatus.COMPLETED,
+        PaymentStatus.FAILED,
+    ],
+    PaymentStatus.FAILED: [
+        PaymentStatus.REFUNDED,
+    ],
+    PaymentStatus.COMPLETED: [],
+    PaymentStatus.REJECTED: [],
+    PaymentStatus.REFUNDED: [],
 }
 
 
-FINAL_STATES = {PaymentStatus.COMPLETED, PaymentStatus.REJECTED, PaymentStatus.REFUNDED}
+FINAL_STATES = [
+    PaymentStatus.COMPLETED,
+    PaymentStatus.REJECTED,
+    PaymentStatus.REFUNDED,
+]
 
 
 @dataclass
@@ -44,12 +60,12 @@ class PaymentStateChange:
 @dataclass
 class RetryTask:
     attempt_no: int
-    scheduled_for_seconds: int  # relative to when payment became UNKNOWN
-    status: str = "PENDING"      # PENDING, DONE, NO_ANSWER
+    scheduled_for_seconds: int
+    status: str = "PENDING"
     result: str | None = None
 
 
-def utcnow() -> datetime:
+def utcnow():
     return datetime.now(UTC)
 
 
@@ -71,7 +87,7 @@ class PaymentRecord:
     retry_tasks: list[RetryTask] = field(default_factory=list)
     agent_id: int | None = None
     commission_amount: Decimal | None = None
-    held: bool = False  # whether money is currently held (demo wallet state)
+    held: bool = False
     created_at: datetime = field(default_factory=utcnow)
 
 
@@ -79,6 +95,6 @@ class PaymentRecord:
 class CallbackLog:
     reference: str
     outcome: str
-    status: str  # APPLIED, DUPLICATE_IGNORED, UNKNOWN_REFERENCE
+    status: str
     received_at: datetime
     note: str = ""

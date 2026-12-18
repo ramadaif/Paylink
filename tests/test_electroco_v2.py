@@ -1,7 +1,5 @@
-from decimal import Decimal
-
 import httpx
-
+from decimal import Decimal
 from app.billers.adapters.base import BillerResultStatus
 from app.billers.adapters.electroco_v2 import ElectroCoV2Adapter, pounds_to_piasters
 from app.billers.factory import BillerAdapterFactory, BillerConfig
@@ -42,7 +40,7 @@ def test_v2_rejects_bad_signature():
 
     result = bad.pay(reference="PL-V2-2", account_ref="123456", amount=Decimal("350.00"))
 
-    # mock returns 401; adapter treats non-success as refused/error-safe response
+    
     assert result.status in {BillerResultStatus.REFUSED, BillerResultStatus.ERROR}
 
 

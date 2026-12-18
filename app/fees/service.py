@@ -1,8 +1,8 @@
 from datetime import date
 from decimal import Decimal
-
 from app.fees import config
 from app.fees.strategies import FeeStrategy, FixedFee, PercentageFee, TieredFee
+
 
 STRATEGIES: dict[str, FeeStrategy] = {
     "electricity": FixedFee(),
@@ -12,24 +12,39 @@ STRATEGIES: dict[str, FeeStrategy] = {
 }
 
 
-def _promotion_active(biller: str, today: date) -> bool:
-    promo = config.PROMOTION
-    return (
-        promo["biller"] == biller
-        and promo["start"] is not None
-        and promo["end"] is not None
-        and promo["start"] <= today <= promo["end"]
-    )
+def promotion_active(biller, today):
+    promotion = config.PROMOTION
+
+    if promotion["biller"] != biller:
+        return False
+
+    if promotion["start"] is None or promotion["end"] is None:
+        return False
+
+    if promotion["start"] <= today <= promotion["end"]:
+        return True
+
+    return False
 
 
-def calculate_fee(biller: str, amount, today: date | None = None) -> Decimal:
-    today = today or date.today()
+def calculate_fee(biller, amount, today=None):
+    if today is None:
+        today = date.today()
+
     biller = biller.lower()
-    if _promotion_active(biller, today):
+
+    if promotion_active(biller, today):
         return Decimal("0.00")
+
     category = config.BILLER_CATEGORIES.get(biller, biller)
-    return STRATEGIES[category].calculate(Decimal(str(amount)))
+    amount = Decimal(str(amount))
+
+    strategy = STRATEGIES[category]
+
+    return strategy.calculate(amount)
 
 
-def calculate_commission(fee: Decimal) -> Decimal:
-    return (fee * config.COMMISSION_RATE).quantize(Decimal("0.01"))
+def calculate_commission(fee):
+    commission = fee * config.COMMISSION_RATE
+
+    return commission.quantize(Decimal("0.01"))

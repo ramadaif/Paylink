@@ -1,3 +1,4 @@
+
 import logging
 import os
 import threading
@@ -12,24 +13,34 @@ from app.notifications.dispatcher import events
 from app.payments.router import router as payments_router
 from app.reconciliation.router import router as reconciliation_router
 
-logging.basicConfig(level=logging.INFO)
 
+logging.basicConfig(level=logging.INFO)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     run_migrations(os.getenv("DATABASE_URL"))
+
     stop = threading.Event()
-    url = os.getenv("RABBITMQ_URL")
-    if url:
-        threading.Thread(
-            target=run_consumer, args=(url, events, stop), daemon=True
-        ).start()
+    rabbitmq_url = os.getenv("RABBITMQ_URL")
+
+    if rabbitmq_url:
+        consumer_thread = threading.Thread(
+            target=run_consumer,
+            args=(rabbitmq_url, events, stop),
+            daemon=True,
+        )
+        consumer_thread.start()
+
     yield
+
     stop.set()
 
 
-app = FastAPI(title="PayLink", lifespan=lifespan)
+app = FastAPI(
+    title="PayLink",
+    lifespan=lifespan,
+)
 
 
 @app.get("/health")

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from decimal import Decimal
 from threading import Lock
@@ -33,22 +31,15 @@ class Biller:
 
 
 class BillerCatalogStore:
-    """In-memory biller catalog.
 
-    This keeps Phase 2 biller-catalog/admin work self-contained. It can be
-    replaced with a DB-backed repository later without changing the router.
-    """
+    def __init__(self):
+        self.lock = Lock()
+        self.billers = {}
+        self.next_biller_id = 1
+        self.next_service_id = 1
+        self.seed()
 
-    def __init__(self) -> None:
-        self._lock = Lock()
-        self._billers: dict[int, Biller] = {}
-        self._next_biller_id = 1
-        self._next_service_id = 1
-        self._seed()
-
-    def _seed(self) -> None:
-        # Seed the three mock billers named in the brief so the catalog is usable
-        # out of the box. Admins can still edit/disable them.
+    def seed(self):
         self.create_biller(
             name="ElectroCo",
             protocol="REST_JSON",
@@ -57,14 +48,19 @@ class BillerCatalogStore:
                 {
                     "service_type": "ELECTRICITY",
                     "required_fields": [
-                        {"name": "meter_number", "label": "Meter number", "validation_regex": r"^\d{6,12}$"}
+                        {
+                            "name": "meter_number",
+                            "label": "Meter number",
+                            "validation_regex": r"^\d{6,12}$"
+                        }
                     ],
                     "min_amount": Decimal("5.00"),
                     "max_amount": Decimal("10000.00"),
-                    "active": True,
+                    "active": True
                 }
-            ],
+            ]
         )
+
         self.create_biller(
             name="AquaCo",
             protocol="SOAP_XML",
@@ -73,14 +69,19 @@ class BillerCatalogStore:
                 {
                     "service_type": "WATER",
                     "required_fields": [
-                        {"name": "account_number", "label": "Account number", "validation_regex": r"^\d{6,12}$"}
+                        {
+                            "name": "account_number",
+                            "label": "Account number",
+                            "validation_regex": r"^\d{6,12}$"
+                        }
                     ],
                     "min_amount": Decimal("5.00"),
                     "max_amount": Decimal("10000.00"),
-                    "active": True,
+                    "active": True
                 }
-            ],
+            ]
         )
+
         self.create_biller(
             name="TopUpNet",
             protocol="ASYNC_JSON",
@@ -89,136 +90,209 @@ class BillerCatalogStore:
                 {
                     "service_type": "MOBILE_TOPUP",
                     "required_fields": [
-                        {"name": "phone_number", "label": "Phone number", "validation_regex": r"^01\d{9}$"}
+                        {
+                            "name": "phone_number",
+                            "label": "Phone number",
+                            "validation_regex": r"^01\d{9}$"
+                        }
                     ],
                     "min_amount": Decimal("5.00"),
                     "max_amount": Decimal("10000.00"),
-                    "active": True,
+                    "active": True
                 }
-            ],
+            ]
         )
 
-    # ---- helpers ----
+    # ID generators
 
-    def _new_biller_id(self) -> int:
-        bid = self._next_biller_id
-        self._next_biller_id += 1
-        return bid
+    def new_biller_id(self):
+        biller_id = self.next_biller_id
+        self.next_biller_id += 1
+        return biller_id
 
-    def _new_service_id(self) -> int:
-        sid = self._next_service_id
-        self._next_service_id += 1
-        return sid
+    def new_service_id(self):
+        service_id = self.next_service_id
+        self.next_service_id += 1
+        return service_id
 
-    def _build_service(self, biller_id: int, data: dict) -> BillerService:
+    # Create a service object
+
+    def build_service(self, biller_id, data):
+        fields = []
+
+        for item in data["required_fields"]:
+            fields.append(ServiceField(**item))
+
         return BillerService(
-            id=self._new_service_id(),
+            id=self.new_service_id(),
             biller_id=biller_id,
             service_type=data["service_type"],
-            required_fields=[ServiceField(**f) for f in data["required_fields"]],
+            required_fields=fields,
             min_amount=Decimal(str(data["min_amount"])),
             max_amount=Decimal(str(data["max_amount"])),
-            active=data.get("active", True),
+            active=data.get("active", True)
         )
 
-    # ---- queries ----
+    # Get billers
 
-    def list_billers(self, *, active_only: bool = False) -> list[Biller]:
-        with self._lock:
-            billers = list(self._billers.values())
+    def list_billers(self, active_only=False):
+        with self.lock:
+            billers = list(self.billers.values())
+
         if active_only:
-            billers = [b for b in billers if b.active]
-        # stable ordering for predictable responses/tests
-        billers.sort(key=lambda b: b.id)
+            active_billers = []
+
+            for biller in billers:
+                if biller.active:
+                    active_billers.append(biller)
+
+            billers = active_billers
+
+        billers.sort(key=lambda biller: biller.id)
         return billers
 
-    def get_biller(self, biller_id: int) -> Biller | None:
-        with self._lock:
-            return self._billers.get(biller_id)
+    def get_biller(self, biller_id):
+        with self.lock:
+            return self.billers.get(biller_id)
 
-    def get_active_biller(self, biller_id: int) -> Biller | None:
+    def get_active_biller(self, biller_id):
         biller = self.get_biller(biller_id)
+
         if biller is None or not biller.active:
             return None
+
         return biller
 
-    # ---- mutations ----
+    # Create and update billers
 
-    def create_biller(self, *, name: str, protocol: str, active: bool, services: list[dict]) -> Biller:
-        with self._lock:
-            if any(b.name.lower() == name.lower() for b in self._billers.values()):
-                raise ValueError("biller name already exists")
-            biller = Biller(id=self._new_biller_id(), name=name, protocol=protocol, active=active, services=[])
-            for svc in services:
-                biller.services.append(self._build_service(biller.id, svc))
-            self._billers[biller.id] = biller
+    def create_biller(self, name, protocol, active, services):
+        with self.lock:
+            for biller in self.billers.values():
+                if biller.name.lower() == name.lower():
+                    raise ValueError("biller name already exists")
+
+            biller = Biller(
+                id=self.new_biller_id(),
+                name=name,
+                protocol=protocol,
+                active=active
+            )
+
+            for service_data in services:
+                service = self.build_service(biller.id, service_data)
+                biller.services.append(service)
+
+            self.billers[biller.id] = biller
             return biller
 
-    def update_biller(self, biller_id: int, *, name: str | None = None, protocol: str | None = None, active: bool | None = None) -> Biller:
-        with self._lock:
-            biller = self._billers.get(biller_id)
+    def update_biller(
+        self,
+        biller_id,
+        name=None,
+        protocol=None,
+        active=None
+    ):
+        with self.lock:
+            biller = self.billers.get(biller_id)
+
             if biller is None:
                 raise KeyError("biller not found")
+
             if name is not None:
-                if any(b.id != biller_id and b.name.lower() == name.lower() for b in self._billers.values()):
-                    raise ValueError("biller name already exists")
+                for other_biller in self.billers.values():
+                    if other_biller.id != biller_id:
+                        if other_biller.name.lower() == name.lower():
+                            raise ValueError("biller name already exists")
+
                 biller.name = name
+
             if protocol is not None:
                 biller.protocol = protocol
+
             if active is not None:
                 biller.active = active
+
             return biller
 
-    def disable_biller(self, biller_id: int) -> Biller:
-        # Disable keeps the biller and its history; it just becomes unavailable
-        # for new payments and disappears from the customer-facing active list.
+    def disable_biller(self, biller_id):
         return self.update_biller(biller_id, active=False)
 
-    def add_service(self, biller_id: int, data: dict) -> BillerService:
-        with self._lock:
-            biller = self._billers.get(biller_id)
+    # Create and update services
+
+    def add_service(self, biller_id, data):
+        with self.lock:
+            biller = self.billers.get(biller_id)
+
             if biller is None:
                 raise KeyError("biller not found")
-            service = self._build_service(biller_id, data)
+
+            service = self.build_service(biller_id, data)
             biller.services.append(service)
+
             return service
 
-    def update_service(self, biller_id: int, service_id: int, data: dict) -> BillerService:
-        with self._lock:
-            biller = self._billers.get(biller_id)
+    def update_service(self, biller_id, service_id, data):
+        with self.lock:
+            biller = self.billers.get(biller_id)
+
             if biller is None:
                 raise KeyError("biller not found")
-            for idx, svc in enumerate(biller.services):
-                if svc.id == service_id:
-                    if "service_type" in data and data["service_type"] is not None:
-                        svc.service_type = data["service_type"]
-                    if "required_fields" in data and data["required_fields"] is not None:
-                        svc.required_fields = [ServiceField(**f) for f in data["required_fields"]]
-                    if "min_amount" in data and data["min_amount"] is not None:
-                        svc.min_amount = Decimal(str(data["min_amount"]))
-                    if "max_amount" in data and data["max_amount"] is not None:
-                        svc.max_amount = Decimal(str(data["max_amount"]))
-                    if "active" in data and data["active"] is not None:
-                        svc.active = data["active"]
-                    if svc.max_amount < svc.min_amount:
+
+            for service in biller.services:
+                if service.id == service_id:
+
+                    new_min = service.min_amount
+                    new_max = service.max_amount
+
+                    if data.get("min_amount") is not None:
+                        new_min = Decimal(str(data["min_amount"]))
+
+                    if data.get("max_amount") is not None:
+                        new_max = Decimal(str(data["max_amount"]))
+
+                    if new_max < new_min:
                         raise ValueError("max_amount must be >= min_amount")
-                    biller.services[idx] = svc
-                    return svc
+
+                    if data.get("service_type") is not None:
+                        service.service_type = data["service_type"]
+
+                    if data.get("required_fields") is not None:
+                        fields = []
+
+                        for item in data["required_fields"]:
+                            fields.append(ServiceField(**item))
+
+                        service.required_fields = fields
+
+                    service.min_amount = new_min
+                    service.max_amount = new_max
+
+                    if data.get("active") is not None:
+                        service.active = data["active"]
+
+                    return service
+
             raise KeyError("service not found")
 
-    def disable_service(self, biller_id: int, service_id: int) -> BillerService:
-        return self.update_service(biller_id, service_id, {"active": False})
+    def disable_service(self, biller_id, service_id):
+        return self.update_service(
+            biller_id,
+            service_id,
+            {"active": False}
+        )
 
 
-# Module-level singleton used by the API. Tests can replace/reset it.
+# Shared catalog store
+
 catalog_store = BillerCatalogStore()
 
 
-def get_catalog_store() -> BillerCatalogStore:
+def get_catalog_store():
     return catalog_store
 
 
-def reset_catalog_store() -> BillerCatalogStore:
+def reset_catalog_store():
     global catalog_store
+
     catalog_store = BillerCatalogStore()
     return catalog_store
