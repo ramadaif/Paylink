@@ -84,17 +84,10 @@ Problems with the code before:
   URLs and timeouts come from environment variables, not code.
 - Every adapter accepts an injected `transport`, so tests run against the mock apps
   in-process without a network.
+  
+**Changed after review:**
 
-**Changed / watched after review:**
-
-- _(Write what you changed in the AI's answer: something wrong, unnecessary or risky.)_
-- The factory chooses the adapter with an `if / elif` on `config.adapter`. A new biller
-  that reuses an existing protocol needs **only a config entry** (proved by
-  `test_hard_case_8_new_biller_only_needs_config`, which adds "GasCo" using the AquaCo
-  adapter). A biller with a **new protocol** needs a new adapter file plus one branch
-  in `factory.py`. Both changes stay inside Biller Integration.
-- An unknown biller or adapter type raises `KeyError` with a clear message instead of
-  silently falling back to a default adapter.
+- I changed `TopUpNetAdapter.pay()` to check HTTP status codes (5xx -> `ERROR`, 4xx -> `REFUSED`) instead of treating any non-accepted response as a normal refusal, because a server/network-side failure is different from a customer/biller refusal and should not be logged or handled the same way.
 
 **Limitation to know in the viva:**
 
@@ -102,6 +95,24 @@ Problems with the code before:
   `app/payments/payments.py`) still exists beside the new `adapters/` package.
   The routers in `app/payments/router.py` use the new factory. Merging the two is
   the next clean-up.
+
+
+## 4. My critique
+
+**Accepted:**
+
+- The factory keeps biller selection in one place, and adapters keep request/response mapping out of `pay_bill()`.
+- The TIMEOUT -> UNKNOWN mapping preserves the hard-case-2 rule (money held, no auto-refund).
+- The v2 change stayed inside the ElectroCo adapter/mock/tests, which matches the change-request isolation goal.
+
+**Changed after review:**
+
+- I changed `TopUpNetAdapter.pay()` to check HTTP status codes (5xx -> `ERROR`, 4xx -> `REFUSED`) instead of treating any non-accepted response as a normal refusal, because a server/network-side failure is different from a customer/biller refusal and should not be logged or handled the same way.
+
+**Limitation to know in the viva:**
+
+- Biller selection is still simple (by name, hard-coded URLs/env in the payments module) and not a full config/DB-driven registry.
+- The adapter returns plain dicts (simple) instead of typed domain result objects.
 
 ## 5. Final code
 
