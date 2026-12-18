@@ -9,6 +9,7 @@ TOPUP = "TOPUP"
 HOLD = "HOLD"
 RELEASE = "RELEASE"
 CAPTURE = "CAPTURE"
+COMMISSION = "COMMISSION"
 
 
 class InsufficientFunds(Exception):
@@ -95,3 +96,21 @@ class WalletService:
                     "system",
                     reason,
                 )
+
+    def credit_commission(
+        self,
+        w: int,
+        payment_id: str,
+        amount: Decimal,
+        agent_id: int | None = None,
+    ):
+        """Credit an agent's wallet with commission when a payment completes."""
+        with self._lock:
+            if amount <= 0:
+                return
+            who = f"agent {agent_id}" if agent_id is not None else "agent"
+            self._add(
+                LedgerEntry(w, COMMISSION, amount, Decimal("0.00"), payment_id),
+                "system",
+                f"{who} commission for payment {payment_id}",
+            )

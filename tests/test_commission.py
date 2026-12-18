@@ -58,7 +58,7 @@ def test_commission_is_40_percent_of_the_fee():
 
 
 def test_completed_payment_credits_agent_wallet_with_commission():
-    svc, wallets, customer, agent, cw, aw = setup()
+    svc, wallets, customer, _agent, cw, aw = setup()
     p = pay(svc, customer, cw, aw)
 
     assert p.state_name == "Completed"
@@ -74,7 +74,7 @@ def test_completed_payment_credits_agent_wallet_with_commission():
 
 
 def test_refused_payment_does_not_pay_commission():
-    svc, wallets, customer, agent, cw, aw = setup(
+    svc, wallets, customer, _agent, cw, aw = setup(
         biller=FakeBiller(BillerResult(REFUSED, "INVALID_METER"))
     )
     p = pay(svc, customer, cw, aw)
@@ -87,7 +87,7 @@ def test_refused_payment_does_not_pay_commission():
 
 
 def test_rejected_payment_does_not_pay_commission():
-    svc, wallets, customer, agent, cw, aw = setup(balance="100.00")
+    svc, wallets, customer, _agent, cw, aw = setup(balance="100.00")
     p = pay(svc, customer, cw, aw)
 
     assert p.state_name == "Rejected"
@@ -96,7 +96,7 @@ def test_rejected_payment_does_not_pay_commission():
 
 
 def test_duplicate_request_pays_commission_only_once():
-    svc, wallets, customer, agent, cw, aw = setup()
+    svc, wallets, customer, _agent, cw, aw = setup()
     first = pay(svc, customer, cw, aw, key="same")
     second = pay(svc, customer, cw, aw, key="same")
 
@@ -106,7 +106,7 @@ def test_duplicate_request_pays_commission_only_once():
 
 
 def test_payment_without_agent_pays_no_commission():
-    svc, wallets, customer, agent, cw, aw = setup()
+    svc, wallets, customer, _agent, cw, aw = setup()
     p = svc.pay(
         account_id=customer.id,
         wallet_id=cw,
@@ -122,7 +122,7 @@ def test_payment_without_agent_pays_no_commission():
 
 
 def test_zero_fee_pays_no_commission_entry():
-    svc, wallets, customer, agent, cw, aw = setup()
+    svc, wallets, customer, _agent, cw, aw = setup()
     p = pay(svc, customer, cw, aw, fee="0.00")
 
     assert p.state_name == "Completed"

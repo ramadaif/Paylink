@@ -96,6 +96,8 @@ class Payment:
         self.wallet_id = wallet_id
         self.created_at = created_at
         self.reason: str | None = None
+        self.agent_id: int | None = None
+        self.commission_amount: Decimal | None = None
         self._state: PaymentState = Initiated()
         self.history: list[Transition] = []
 

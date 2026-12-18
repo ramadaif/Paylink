@@ -91,6 +91,10 @@ def _payment_json(p) -> dict:
         "amount": money(p.amount),
         "state": p.state_name,
         "reason": p.reason,
+        "agent_id": p.agent_id,
+        "commission": (
+            money(p.commission_amount) if p.commission_amount is not None else None
+        ),
         "history": [
             {"from_state": h.from_state, "event": h.event, "to_state": h.to_state}
             for h in p.history
@@ -167,6 +171,8 @@ class PayIn(BaseModel):
     biller_id: str
     amount: Decimal = Field(gt=0)
     fee: Decimal = Field(default=Decimal("0.00"), ge=0)  # زميلك (Fees) هيحسبها بعدين
+    agent_id: int | None = None
+    agent_wallet_id: int | None = None
 
 
 @router.post("/payments", tags=["payments"])
@@ -180,6 +186,8 @@ def create_payment(body: PayIn, idempotency_key: str = Header(...)):
         biller_id=body.biller_id,
         amount=body.amount,
         fee=body.fee,
+        agent_id=body.agent_id,
+        agent_wallet_id=body.agent_wallet_id,
     )
     return _payment_json(payment)
 

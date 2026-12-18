@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Protocol
 
+from app.commissions import calculate_commission
 from app.fraud.chain import (
     FraudCheck,
     FraudRejected,
@@ -76,6 +77,8 @@ class PaymentService:
         biller_id: str,
         amount: Decimal,
         fee: Decimal = Decimal("0.00"),
+        agent_id: int | None = None,
+        agent_wallet_id: int | None = None,
     ) -> Payment:
         # 1) idempotency + تسجيل الـ payment (جوه lock علشان الطلبات المتزامنة)
         with self._lock:
@@ -91,6 +94,7 @@ class PaymentService:
                 created_at=self._clock(),
             )
             self._next_id += 1
+            payment.agent_id = agent_id
             self._payments[payment.id] = payment
             self._by_key[(account_id, idempotency_key)] = payment
 
@@ -115,6 +119,7 @@ class PaymentService:
         if result.status == PAID:
             payment.biller_confirmed()
             self._wallets.capture(wallet_id, payment.id)
+            self._pay_commission(payment, fee, agent_id, agent_wallet_id)
             self._notifier.payment_completed(account_id, payment.id)
         elif result.status == REFUSED:
             payment.biller_refused()
@@ -126,6 +131,24 @@ class PaymentService:
             # Unknown: الفلوس تفضل held، ومنرجّعش حاجة تلقائيًا
             payment.timeout()
         return payment
+
+    def _pay_commission(
+        self,
+        payment: Payment,
+        fee: Decimal,
+        agent_id: int | None,
+        agent_wallet_id: int | None,
+    ) -> None:
+        """Credit 40% of the fee to the agent's wallet once the payment is final."""
+        if agent_wallet_id is None:
+            return
+        commission = calculate_commission(fee)
+        if commission <= 0:
+            return
+        self._wallets.credit_commission(
+            agent_wallet_id, payment.id, commission, agent_id=agent_id
+        )
+        payment.commission_amount = commission
 
     def _reject(self, payment: Payment, reason: str) -> Payment:
         payment.reason = reason
