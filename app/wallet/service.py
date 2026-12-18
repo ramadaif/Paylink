@@ -1,3 +1,4 @@
+import threading
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -25,6 +26,8 @@ class WalletService:
     def __init__(self):
         self._entries: list[LedgerEntry] = []
         self._next_id = 1
+        # بيخلّي (اقرأ الرصيد ثم احجز) عملية واحدة غير قابلة للتقسيم
+        self._lock = threading.RLock()
 
     def create_wallet(self, account_id: int) -> int:
         wid = self._next_id
@@ -39,12 +42,14 @@ class WalletService:
         return sum((e.held_delta for e in self._entries if e.wallet_id == w), Decimal("0.00"))
 
     def top_up(self, w: int, amount: Decimal):
-        self._entries.append(LedgerEntry(w, TOPUP, amount, Decimal("0.00")))
+        with self._lock:
+            self._entries.append(LedgerEntry(w, TOPUP, amount, Decimal("0.00")))
 
     def hold(self, w: int, payment_id: str, amount: Decimal):
-        if self.available(w) < amount:
-            raise InsufficientFunds()
-        self._entries.append(LedgerEntry(w, HOLD, -amount, amount, payment_id))
+        with self._lock:
+            if self.available(w) < amount:
+                raise InsufficientFunds()
+            self._entries.append(LedgerEntry(w, HOLD, -amount, amount, payment_id))
 
     def _held_for(self, w: int, payment_id: str) -> Decimal:
         return sum(
@@ -53,11 +58,13 @@ class WalletService:
         )
 
     def release(self, w: int, payment_id: str):
-        amt = self._held_for(w, payment_id)
-        if amt > 0:
-            self._entries.append(LedgerEntry(w, RELEASE, amt, -amt, payment_id))
+        with self._lock:
+            amt = self._held_for(w, payment_id)
+            if amt > 0:
+                self._entries.append(LedgerEntry(w, RELEASE, amt, -amt, payment_id))
 
     def capture(self, w: int, payment_id: str):
-        amt = self._held_for(w, payment_id)
-        if amt > 0:
-            self._entries.append(LedgerEntry(w, CAPTURE, Decimal("0.00"), -amt, payment_id))
+        with self._lock:
+            amt = self._held_for(w, payment_id)
+            if amt > 0:
+                self._entries.append(LedgerEntry(w, CAPTURE, Decimal("0.00"), -amt, payment_id))

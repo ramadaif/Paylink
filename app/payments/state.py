@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -80,9 +81,21 @@ class Refunded(PaymentState):
 
 
 class Payment:
-    def __init__(self, payment_id: str, amount: Decimal):
+       def __init__(
+        self,
+        payment_id: str,
+        amount: Decimal,
+        *,
+        account_id: int | None = None,
+        wallet_id: int | None = None,
+        created_at: datetime | None = None,
+    ):
         self.id = payment_id
         self.amount = amount
+        self.account_id = account_id
+        self.wallet_id = wallet_id
+        self.created_at = created_at
+        self.reason: str | None = None
         self._state: PaymentState = Initiated()
         self.history: list[Transition] = []
 
