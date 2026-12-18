@@ -3,7 +3,7 @@
 PayLink is a bill-payment and digital wallet backend developed as a Year Work Project. It allows customers to pay utility bills, including electricity, water, mobile top-ups, and internet services, using their digital wallet.
 
 The system integrates with multiple biller providers, calculates service fees and agent commissions, processes payments, handles asynchronous payment updates, and supports payment reconciliation and notifications.
-**Status:** Phase 2 (Member 2 - Billers and Reconciliation). Simple implementation.
+**Status:** Phase 2 (Mahmoud Elsonbaty  - Billers and Reconciliation). Simple implementation.
 
 ## Tech Stack
 
@@ -112,7 +112,7 @@ requirements.txt    Python dependencies
 - `tests/` - pytest tests
 - `docker-compose.yml` - local run (app + db + mocks)
 
-## Member 2 notes (simple)
+## Mahmoud Elsonbaty notes (simple)
 
 - Hard case 2: timeout -> `UNKNOWN`, money stays held, no auto-refund; retry schedule 1/5/15 min (max 3) + re-query endpoint.
 - Hard case 6: duplicate TopUpNet callback is ignored/logged (no double state/money change).
