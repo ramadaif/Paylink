@@ -1,13 +1,18 @@
+from __future__ import annotations
+
 from decimal import Decimal
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
+
 from app.billers.config import default_biller_configs
 from app.billers.factory import BillerAdapterFactory
 from app.billers.store import BillerCatalogStore, get_catalog_store
 from app.fees.service import calculate_fee
+
 from .service import PaymentProcessingError, PaymentService
 from .store import PaymentStore, get_payment_store
-
 
 router = APIRouter()
 
@@ -34,6 +39,11 @@ def get_biller_factory():
     return BillerAdapterFactory(default_biller_configs())
 
 
+PaymentStoreDep = Annotated[PaymentStore, Depends(get_payment_store)]
+CatalogStore = Annotated[BillerCatalogStore, Depends(get_catalog_store)]
+BillerFactory = Annotated[BillerAdapterFactory, Depends(get_biller_factory)]
+
+
 def find_biller(catalog, biller_name, active_only=True):
     billers = catalog.list_billers(active_only=active_only)
 
@@ -57,9 +67,9 @@ def create_response(outcome):
 @router.post("/payments/pay-bill", response_model=PayBillResponse)
 def pay_bill(
     payload: PayBillRequest,
-    store: PaymentStore = Depends(get_payment_store),
-    catalog: BillerCatalogStore = Depends(get_catalog_store),
-    factory: BillerAdapterFactory = Depends(get_biller_factory),
+    store: PaymentStoreDep,
+    catalog: CatalogStore,
+    factory: BillerFactory,
 ):
     biller = find_biller(catalog, payload.biller_name)
 
@@ -107,7 +117,7 @@ def pay_bill(
 @router.get("/payments/{reference}", response_model=PayBillResponse)
 def get_payment(
     reference: str,
-    store: PaymentStore = Depends(get_payment_store),
+    store: PaymentStoreDep,
 ):
     service = PaymentService(store)
 
@@ -131,9 +141,9 @@ class RequeryRequest(BaseModel):
 def requery_unknown_payment(
     reference: str,
     payload: RequeryRequest,
-    store: PaymentStore = Depends(get_payment_store),
-    catalog: BillerCatalogStore = Depends(get_catalog_store),
-    factory: BillerAdapterFactory = Depends(get_biller_factory),
+    store: PaymentStoreDep,
+    catalog: CatalogStore,
+    factory: BillerFactory,
 ):
     service = PaymentService(store)
 
@@ -194,7 +204,7 @@ class BillerCallbackResponse(BaseModel):
 @router.post("/callbacks/topupnet", response_model=BillerCallbackResponse)
 def topupnet_callback(
     payload: BillerCallbackRequest,
-    store: PaymentStore = Depends(get_payment_store),
+    store: PaymentStoreDep,
 ):
     log = store.apply_biller_callback(payload.reference, payload.status)
 

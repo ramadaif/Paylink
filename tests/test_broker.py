@@ -1,4 +1,5 @@
 import json
+
 from app.notifications.broker import handle_message, publish_payment_event
 from app.notifications.events import PaymentEvents
 from app.notifications.service import NotificationObserver

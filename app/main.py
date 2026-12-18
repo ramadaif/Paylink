@@ -13,7 +13,6 @@ from app.notifications.dispatcher import events
 from app.payments.router import router as payments_router
 from app.reconciliation.router import router as reconciliation_router
 
-
 logging.basicConfig(level=logging.INFO)
 
 

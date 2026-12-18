@@ -4,7 +4,6 @@ from pathlib import Path
 
 import psycopg
 
-
 logger = logging.getLogger(__name__)
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"

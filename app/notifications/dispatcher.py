@@ -1,9 +1,9 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
+
 from app.notifications.broker import publish_payment_event
 from app.notifications.events import PaymentEvents
 from app.notifications.service import NotificationService, PushProvider, SMSProvider
-
 
 events = PaymentEvents()
 

@@ -1,9 +1,7 @@
 import json
 import logging
-import threading
-import pika
-from app.notifications.events import PaymentEvents
 
+import pika
 
 logger = logging.getLogger(__name__)
 

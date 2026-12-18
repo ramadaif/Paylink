@@ -2,8 +2,8 @@ import logging
 import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from app.notifications import template
 
+from app.notifications import template
 
 MAX_RETRIES = 3
 

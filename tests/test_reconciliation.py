@@ -1,6 +1,8 @@
-import pytest
 from decimal import Decimal
+
+import pytest
 from fastapi.testclient import TestClient
+
 from app.billers.store import reset_catalog_store
 from app.main import app
 from app.payments.models import PaymentStatus

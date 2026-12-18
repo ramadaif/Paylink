@@ -200,9 +200,8 @@ class BillerCatalogStore:
 
             if name is not None:
                 for other_biller in self.billers.values():
-                    if other_biller.id != biller_id:
-                        if other_biller.name.lower() == name.lower():
-                            raise ValueError("biller name already exists")
+                    if other_biller.id != biller_id and other_biller.name.lower() == name.lower():
+                        raise ValueError("biller name already exists")
 
                 biller.name = name
 

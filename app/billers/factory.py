@@ -1,7 +1,7 @@
 ﻿from dataclasses import dataclass
 from typing import Any
+
 from .adapters.aquaco import AquaCoAdapter
-from .adapters.base import BillerAdapter
 from .adapters.electroco import ElectroCoAdapter
 from .adapters.electroco_v2 import ElectroCoV2Adapter
 from .adapters.topupnet import TopUpNetAdapter

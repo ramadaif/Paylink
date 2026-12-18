@@ -1,4 +1,5 @@
 from decimal import Decimal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -21,8 +22,8 @@ class FeeRuleSchema(BaseModel):
 class BillerServiceCreate(BaseModel):
     service_type: str = Field(..., min_length=1)
     required_fields: list[ServiceFieldSchema] = Field(..., min_length=1)
-    min_amount: Decimal = Field(..., gt=Decimal("0"))
-    max_amount: Decimal = Field(..., gt=Decimal("0"))
+    min_amount: Decimal = Field(..., gt=Decimal(0))
+    max_amount: Decimal = Field(..., gt=Decimal(0))
     active: bool = True
 
     @field_validator("min_amount", "max_amount")
@@ -47,8 +48,8 @@ class BillerServiceCreate(BaseModel):
 class BillerServiceUpdate(BaseModel):
     service_type: str | None = Field(None, min_length=1)
     required_fields: list[ServiceFieldSchema] | None = Field(None, min_length=1)
-    min_amount: Decimal | None = Field(None, gt=Decimal("0"))
-    max_amount: Decimal | None = Field(None, gt=Decimal("0"))
+    min_amount: Decimal | None = Field(None, gt=Decimal(0))
+    max_amount: Decimal | None = Field(None, gt=Decimal(0))
     active: bool | None = None
 
     @field_validator("min_amount", "max_amount")

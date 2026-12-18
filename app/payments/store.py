@@ -1,6 +1,8 @@
 from __future__ import annotations
+
 from decimal import Decimal
 from threading import Lock
+
 from app.fees.service import calculate_commission
 from app.notifications.dispatcher import dispatch_payment_event
 
@@ -52,11 +54,8 @@ class PaymentStore:
         payment.history.append(change)
         payment.status = to_status
 
-        if to_status == PaymentStatus.COMPLETED:
-            if payment.agent_id is not None:
-                payment.commission_amount = calculate_commission(
-                    payment.fee_amount
-                )
+        if to_status == PaymentStatus.COMPLETED and payment.agent_id is not None:
+            payment.commission_amount = calculate_commission(payment.fee_amount)
 
         if to_status == PaymentStatus.COMPLETED or to_status == PaymentStatus.REFUNDED:
             if to_status == PaymentStatus.COMPLETED:

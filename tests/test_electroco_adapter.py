@@ -1,5 +1,7 @@
-import httpx
 from decimal import Decimal
+
+import httpx
+
 from app.billers.adapters.base import BillerResultStatus
 from app.billers.adapters.electroco import ElectroCoAdapter
 from app.billers.factory import BillerAdapterFactory, BillerConfig

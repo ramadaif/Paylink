@@ -1,8 +1,8 @@
 from datetime import date
 from decimal import Decimal
+
 from app.fees import config
 from app.fees.strategies import FeeStrategy, FixedFee, PercentageFee, TieredFee
-
 
 STRATEGIES: dict[str, FeeStrategy] = {
     "electricity": FixedFee(),
@@ -21,10 +21,7 @@ def promotion_active(biller, today):
     if promotion["start"] is None or promotion["end"] is None:
         return False
 
-    if promotion["start"] <= today <= promotion["end"]:
-        return True
-
-    return False
+    return promotion["start"] <= today <= promotion["end"]
 
 
 def calculate_fee(biller, amount, today=None):

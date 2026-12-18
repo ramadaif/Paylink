@@ -8,8 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.payments.store import PaymentStore, get_payment_store
-from .service import ReconciliationError, run_reconciliation
 
+from .service import ReconciliationError, run_reconciliation
 
 router = APIRouter()
 
@@ -44,10 +44,10 @@ def reconcile(
 ):
     try:
         report = run_reconciliation(
-            store,
-            payload.biller_name,
-            payload.business_date,
-            payload.records,
+            store=store,
+            biller_name=payload.biller_name,
+            business_date=payload.business_date,
+            raw_records=payload.records,
         )
     except ReconciliationError as error:
         raise HTTPException(

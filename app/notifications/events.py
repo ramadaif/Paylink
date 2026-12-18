@@ -1,6 +1,4 @@
 import logging
-from app.notifications.service import NotificationObserver
-
 
 logger = logging.getLogger(__name__)
 

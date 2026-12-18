@@ -1,5 +1,6 @@
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, Header, HTTPException, status
-from .store import BillerCatalogStore, get_catalog_store
 
 from .schemas import (
     BillerCreate,
@@ -10,13 +11,15 @@ from .schemas import (
     BillerServiceUpdate,
     BillerUpdate,
 )
-
+from .store import BillerCatalogStore, get_catalog_store
 
 router = APIRouter()
 
+CatalogStore = Annotated[BillerCatalogStore, Depends(get_catalog_store)]
+
 
 def require_admin(
-    x_user_role: str = Header(default="customer", alias="X-User-Role")
+    x_user_role: Annotated[str, Header(alias="X-User-Role")] = "customer",
 ):
     if x_user_role.strip().lower() != "admin":
         raise HTTPException(
@@ -31,7 +34,7 @@ def require_admin(
 
 @router.get("/billers", response_model=list[BillerListItem])
 def list_billers(
-    store: BillerCatalogStore = Depends(get_catalog_store)
+    store: CatalogStore
 ):
     result = []
     billers = store.list_billers(active_only=True)
@@ -56,7 +59,7 @@ def list_billers(
 @router.get("/billers/{biller_id}", response_model=BillerOut)
 def get_biller(
     biller_id: int,
-    store: BillerCatalogStore = Depends(get_catalog_store)
+    store: CatalogStore
 ):
     biller = store.get_active_biller(biller_id)
 
@@ -89,7 +92,7 @@ def get_biller(
     dependencies=[Depends(require_admin)]
 )
 def admin_list_billers(
-    store: BillerCatalogStore = Depends(get_catalog_store)
+    store: CatalogStore
 ):
     return store.list_billers(active_only=False)
 
@@ -102,7 +105,7 @@ def admin_list_billers(
 )
 def create_biller(
     payload: BillerCreate,
-    store: BillerCatalogStore = Depends(get_catalog_store)
+    store: CatalogStore
 ):
     try:
         services = []
@@ -132,7 +135,7 @@ def create_biller(
 def update_biller(
     biller_id: int,
     payload: BillerUpdate,
-    store: BillerCatalogStore = Depends(get_catalog_store)
+    store: CatalogStore
 ):
     try:
         data = payload.model_dump(exclude_none=True)
@@ -158,7 +161,7 @@ def update_biller(
 )
 def disable_biller(
     biller_id: int,
-    store: BillerCatalogStore = Depends(get_catalog_store)
+    store: CatalogStore
 ):
     try:
         return store.disable_biller(biller_id)
@@ -179,7 +182,7 @@ def disable_biller(
 def add_service(
     biller_id: int,
     payload: BillerServiceCreate,
-    store: BillerCatalogStore = Depends(get_catalog_store)
+    store: CatalogStore
 ):
     try:
         return store.add_service(biller_id, payload.model_dump())
@@ -200,7 +203,7 @@ def update_service(
     biller_id: int,
     service_id: int,
     payload: BillerServiceUpdate,
-    store: BillerCatalogStore = Depends(get_catalog_store)
+    store: CatalogStore
 ):
     try:
         data = payload.model_dump(exclude_none=True)
@@ -233,7 +236,7 @@ def update_service(
 def disable_service(
     biller_id: int,
     service_id: int,
-    store: BillerCatalogStore = Depends(get_catalog_store)
+    store: CatalogStore
 ):
     try:
         return store.disable_service(biller_id, service_id)

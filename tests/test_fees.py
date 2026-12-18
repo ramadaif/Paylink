@@ -1,5 +1,6 @@
 from datetime import date
 from decimal import Decimal
+
 from app.fees import config
 from app.fees.service import calculate_commission, calculate_fee
 

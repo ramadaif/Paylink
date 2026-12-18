@@ -9,7 +9,6 @@ from decimal import Decimal, InvalidOperation
 
 from fastapi import FastAPI, Request, Response
 
-
 app = FastAPI(title="AquaCo Mock (SOAP/XML)")
 
 

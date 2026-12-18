@@ -1,7 +1,9 @@
 ﻿
+from decimal import Decimal
+
 import httpx
 import pytest
-from decimal import Decimal
+
 from app.billers.adapters.aquaco import AquaCoAdapter
 from app.billers.adapters.base import BillerResultStatus
 from app.billers.factory import BillerAdapterFactory, BillerConfig
