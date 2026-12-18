@@ -30,20 +30,26 @@ jobs:
       - name: Keep the current image as the rollback copy
         shell: pwsh
         run: |
-          if (docker image inspect paylink-app:latest 2>$null) {
+          $current = docker images -q paylink-app:latest
+          if ($current) {
             docker tag paylink-app:latest paylink-app:previous
+            Write-Host "Saved paylink-app:latest as paylink-app:previous."
           } else {
             Write-Host "No existing paylink-app:latest image; nothing to keep for rollback."
           }
+          exit 0
       - name: Deploy the stack
         shell: pwsh
-        run: docker compose up -d --build
+        run: |
+          docker compose up -d --build
+          exit $LASTEXITCODE
       - name: Health check
+        id: health
         shell: pwsh
         run: |
           for ($i = 0; $i -lt 30; $i++) {
             try {
-              $r = Invoke-RestMethod http://localhost:8000/health
+              $r = Invoke-RestMethod http://localhost:8000/health -TimeoutSec 2
               if ($r.status -eq "ok") { Write-Host "App is healthy"; exit 0 }
             } catch {}
             Start-Sleep -Seconds 2
@@ -51,13 +57,19 @@ jobs:
           Write-Host "Health check failed"
           exit 1
       - name: Roll back if the health check failed
-        if: failure()
+        if: failure() && steps.health.outcome == 'failure'
         shell: pwsh
         run: |
-          $previous = docker image inspect paylink-app:previous 2>$null
+          $previous = docker images -q paylink-app:previous
           if (-not $previous) {
-            Write-Host "No previous image available for rollback."
-            exit 1
+            Write-Host "No previous image available for rollback; this is the first deploy on this runner."
+            exit 0
           }
           docker tag paylink-app:previous paylink-app:latest
           docker compose up -d --no-build
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "Rollback failed."
+            exit 1
+          }
+          Write-Host "Rolled back to paylink-app:previous."
+          exit 0
