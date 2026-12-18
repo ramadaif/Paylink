@@ -3,3 +3,6 @@ uvicorn
 httpx
 pytest
 ruff
+pika
+pytest-cov
+psycopg[binary]
