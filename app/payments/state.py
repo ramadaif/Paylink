@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 
 
@@ -81,7 +81,7 @@ class Refunded(PaymentState):
 
 
 class Payment:
-       def __init__(
+    def __init__(
         self,
         payment_id: str,
         amount: Decimal,
