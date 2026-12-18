@@ -1,8 +1,8 @@
 from fastapi import FastAPI
 
-from app.billers.router import router as billers_router
-from app.payments.router import router as payments_router
-from app.reconciliation.router import router as reconciliation_router
+from app.billers import router as billers_router
+from app.payments import router as payments_router
+from app.reconciliation import router as reconciliation_router
 
 app = FastAPI(title="PayLink")
 
