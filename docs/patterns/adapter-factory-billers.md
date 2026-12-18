@@ -49,15 +49,22 @@ Problems with the code before:
 4. Adding a biller or the ElectroCo v2 change means editing Payment Processing.
 5. It cannot be tested without real HTTP servers.
 
+
 ## 3. The AI refactoring prompt and its answer
 
 **Prompt sent to the AI:**
 
-> _(Paste the exact prompt you used here.)_
+> Implement Member 2 for PayLink in a simple way: create ElectroCo and TopUpNet adapters and a small factory.
+> The adapter should expose `pay()` and `query()` and return a simple result status (CONFIRMED/ACCEPTED/TIMEOUT/REFUSED/ERROR).
+> Handle the 10-second timeout as TIMEOUT so the payment becomes UNKNOWN and money stays held (no auto-refund).
+> Add the ElectroCo v2 change request (renamed fields, amount in piasters, signed requests) isolated to the ElectroCo adapter/config only.
+> Keep the payment/callback/reconciliation logic unchanged.
 
 **Summary of the AI answer:**
 
-> _(Two or three lines on what the AI produced.)_
+- Created `ElectroCoAdapter` / `TopUpNetAdapter` with `pay()` and `query()` and a `get_biller_adapter(...)` factory that selects by biller name.
+- Mapped HTTP timeout to `{"status": "TIMEOUT"}` so `pay_bill()` records `UNKNOWN`, keeps `held=True`, and schedules re-query (1/5/15 min) with no auto-refund.
+- Implemented ElectroCo v2 inside the ElectroCo adapter (piasters conversion, renamed fields, HMAC signature header) and added a v2 mock/tests; the payment state machine stayed the same.
 
 ## 4. My critique
 
