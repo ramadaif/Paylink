@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from app.billers.config import default_biller_configs
 from app.billers.factory import BillerAdapterFactory
 from app.billers.store import BillerCatalogStore, get_catalog_store
+from app.fees.service import calculate_fee
 
 from .service import PaymentProcessingError, PaymentService
 from .store import PaymentStore, get_payment_store
@@ -23,7 +24,7 @@ class PayBillRequest(BaseModel):
     biller_name: str = Field(..., min_length=1)
     account_ref: str = Field(..., min_length=1)
     bill_amount: Decimal = Field(..., gt=Decimal(0))
-    fee_amount: Decimal = Field(..., ge=Decimal(0))
+    agent_id: int | None = None
 
 
 class PayBillResponse(BaseModel):
@@ -58,6 +59,14 @@ def pay_bill(
     except KeyError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
+    try:
+        fee_amount = calculate_fee(biller.name, payload.bill_amount)
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"No fee rule configured for '{biller.name}'",
+        ) from exc
+
     service = PaymentService(store)
     outcome = service.pay(
         adapter=adapter,
@@ -67,7 +76,8 @@ def pay_bill(
         biller_name=biller.name,
         account_ref=payload.account_ref,
         bill_amount=payload.bill_amount,
-        fee_amount=payload.fee_amount,
+        fee_amount=fee_amount,
+        agent_id=payload.agent_id,
     )
     return PayBillResponse(
         reference=outcome.reference,

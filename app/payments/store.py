@@ -3,6 +3,9 @@ from __future__ import annotations
 from decimal import Decimal
 from threading import Lock
 
+from app.fees.service import calculate_commission
+from app.notifications.dispatcher import dispatch_payment_event
+
 from .models import (
     ALLOWED_TRANSITIONS,
     CallbackLog,
@@ -43,6 +46,19 @@ class PaymentStore:
             PaymentStateChange(from_status=payment.status, to_status=to_status, cause=cause, changed_at=utcnow())
         )
         payment.status = to_status
+        if to_status == PaymentStatus.COMPLETED and payment.agent_id is not None:
+            # Recorded only: crediting the agent wallet needs the Wallet module.
+            payment.commission_amount = calculate_commission(payment.fee_amount)
+        # Every path (pay, re-query, callback, reconciliation) passes through here.
+        # A failed payment is announced once, when the hold has been released.
+        if to_status in (PaymentStatus.COMPLETED, PaymentStatus.REFUNDED):
+            completed = to_status == PaymentStatus.COMPLETED
+            dispatch_payment_event(
+                payment.reference,
+                "Completed" if completed else "Failed",
+                f"customer-{payment.customer_id}",
+                "" if completed else payment.failure_reason or "",
+            )
 
     def create_payment(
         self,
@@ -54,6 +70,7 @@ class PaymentStore:
         account_ref: str,
         bill_amount: Decimal,
         fee_amount: Decimal,
+        agent_id: int | None = None,
     ) -> PaymentRecord:
         with self._lock:
             if reference in self._by_reference:
@@ -70,6 +87,7 @@ class PaymentStore:
                 fee_amount=Decimal(str(fee_amount)),
                 total_amount=Decimal(str(bill_amount)) + Decimal(str(fee_amount)),
                 status=PaymentStatus.INITIATED,
+                agent_id=agent_id,
             )
             payment.history.append(
                 PaymentStateChange(from_status=None, to_status=PaymentStatus.INITIATED, cause="payment created", changed_at=utcnow())

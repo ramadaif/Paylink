@@ -69,6 +69,8 @@ class PaymentRecord:
     provider_reference: str | None = None
     history: list[PaymentStateChange] = field(default_factory=list)
     retry_tasks: list[RetryTask] = field(default_factory=list)
+    agent_id: int | None = None
+    commission_amount: Decimal | None = None
     held: bool = False  # whether money is currently held (demo wallet state)
     created_at: datetime = field(default_factory=utcnow)
 
