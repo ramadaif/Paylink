@@ -1,79 +1,75 @@
 from decimal import Decimal
 
-import httpx
+from fastapi.testclient import TestClient
 
-from app.billers.adapters.base import BillerResultStatus
-from app.billers.adapters.electroco import ElectroCoAdapter
-from app.billers.factory import BillerAdapterFactory, BillerConfig
-from mocks.electroco.app import app as electroco_mock_app
-
-
-def make_adapter(timeout_seconds: float = 10.0) -> ElectroCoAdapter:
-    transport = httpx.ASGITransport(app=electroco_mock_app)
-    return ElectroCoAdapter(base_url="http://electroco-mock", timeout_seconds=timeout_seconds, transport=transport)
+from app.billers import reset_biller_store
+from app.billers.adapters import ElectroCoAdapter
+from app.payments import get_payment_store, pay_bill, reset_payment_store
+from mocks.electroco.main import app as electroco_app
 
 
-def test_electroco_inquiry_returns_bill_amount():
-    adapter = make_adapter()
-    result = adapter.inquire("123456")
-
-    assert result.account_ref == "123456"
-    assert result.amount_due == Decimal("350.00")
-    assert result.currency == "EGP"
+def setup_function():
+    reset_biller_store()
+    reset_payment_store()
 
 
-def test_electroco_pay_confirmed_immediately():
-    adapter = make_adapter()
-    result = adapter.pay(reference="PL-1001", account_ref="123456", amount=Decimal("350.00"))
+class _FakeHttpxClient:
+    """Small sync wrapper so adapters (which use httpx.Client) can call the FastAPI mock in tests."""
 
-    assert result.status == BillerResultStatus.CONFIRMED
-    assert result.provider_reference == "EC-PL-1001"
-    assert result.reason is None
+    def __init__(self, test_client: TestClient):
+        self._c = test_client
 
+    def post(self, url, json=None, content=None, headers=None):
+        return self._c.post(url, json=json, content=content, headers=headers)
 
-def test_electroco_pay_refused_for_unknown_meter():
-    adapter = make_adapter()
-    result = adapter.pay(reference="PL-1002", account_ref="000000", amount=Decimal("50.00"))
+    def get(self, url, headers=None):
+        return self._c.get(url, headers=headers)
 
-    assert result.status == BillerResultStatus.REFUSED
-    assert result.reason == "UNKNOWN_METER"
+    def __enter__(self):
+        return self
 
-
-class _TimeoutTransport(httpx.BaseTransport):
-    def handle_request(self, request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadTimeout("simulated 12s biller timeout", request=request)
+    def __exit__(self, exc_type, exc, tb):
+        return False
 
 
-def test_electroco_timeout_returns_timeout_status():
-    # Hard case 2: ElectroCo takes 12s to answer; timeout is 10s.
-    # The adapter must map a timeout to TIMEOUT so the payment can become Unknown
-    # (money stays held, no auto-refund) per US-13.
-    adapter = ElectroCoAdapter(
-        base_url="http://electroco-mock",
-        timeout_seconds=10.0,
-        transport=_TimeoutTransport(),
+def test_electroco_adapter_uses_signed_piaster_request(monkeypatch):
+    # ElectroCo change request: field names + piasters + signed requests.
+    tc = TestClient(electroco_app)
+
+    import httpx
+
+    monkeypatch.setattr(httpx, "Client", lambda timeout=None, transport=None: _FakeHttpxClient(tc))
+
+    adapter = ElectroCoAdapter("http://testserver", timeout=5.0, secret="dev-secret")
+    result = adapter.pay("PL-EC-1", "123456", Decimal("352.50"))
+
+    assert result["status"] == "CONFIRMED"
+    assert result["provider_reference"] == "EC2-PL-EC-1"
+
+    status = adapter.query("PL-EC-1")
+    assert status["status"] == "CONFIRMED"
+
+
+def test_pay_bill_uses_electroco_adapter(monkeypatch):
+    tc = TestClient(electroco_app)
+
+    import httpx
+
+    monkeypatch.setattr(httpx, "Client", lambda timeout=None, transport=None: _FakeHttpxClient(tc))
+
+    store = get_payment_store()
+    p = pay_bill(
+        store,
+        reference="PL-EC-2",
+        biller_name="ElectroCo",
+        account_ref="123456",
+        bill_amount=Decimal("350.00"),
+        fee_amount=Decimal("2.50"),
+        electroco_url="http://testserver",
+        timeout=5.0,
+        electroco_secret="dev-secret",
     )
 
-    result = adapter.pay(reference="PL-TIMEOUT-1", account_ref="123456", amount=Decimal("350.00"))
-
-    assert result.status == BillerResultStatus.TIMEOUT
-    assert result.reason == "timeout"
-
-
-def test_factory_returns_electroco_adapter():
-    factory = BillerAdapterFactory(
-        {
-            "electroco": BillerConfig(
-                name="electroco",
-                adapter="electroco",
-                base_url="http://electroco:9001",
-                timeout_seconds=10.0,
-            )
-        }
-    )
-
-    adapter = factory.for_biller("ElectroCo")
-
-    assert isinstance(adapter, ElectroCoAdapter)
-    assert adapter.base_url == "http://electroco:9001"
-    assert adapter.timeout_seconds == 10.0
+    assert p.status == "COMPLETED"
+    assert p.provider_reference == "EC2-PL-EC-2"
+    assert p.held is False

@@ -5,31 +5,11 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.billers.router import router as billers_router
-from app.migrate import run_migrations
-from app.notifications.broker import run_consumer
-from app.notifications.dispatcher import events
-from app.payments.router import router as payments_router
-from app.reconciliation.router import router as reconciliation_router
+from app.billers import router as billers_router
+from app.payments import router as payments_router
+from app.reconciliation import router as reconciliation_router
 
-logging.basicConfig(level=logging.INFO)
-
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    run_migrations(os.getenv("DATABASE_URL"))
-    stop = threading.Event()
-    url = os.getenv("RABBITMQ_URL")
-    if url:
-        threading.Thread(
-            target=run_consumer, args=(url, events, stop), daemon=True
-        ).start()
-    yield
-    stop.set()
-
-
-app = FastAPI(title="PayLink", lifespan=lifespan)
+app = FastAPI(title="PayLink")
 
 
 @app.get("/health")

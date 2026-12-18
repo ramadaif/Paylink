@@ -7,8 +7,6 @@
       POSTGRES_DB: paylink
     ports:
       - "5432:5432"
-    volumes:
-      - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U paylink"]
       interval: 5s
@@ -24,6 +22,19 @@
       interval: 5s
       timeout: 5s
       retries: 10
+  electroco-mock:
+    build: .
+    command: ["uvicorn", "mocks.electroco.main:app", "--host", "0.0.0.0", "--port", "9001"]
+    ports:
+      - "9001:9001"
+    environment:
+      ELECTROCO_DELAY_SECONDS: "0"
+
+  topupnet-mock:
+    build: .
+    command: ["uvicorn", "mocks.topupnet.main:app", "--host", "0.0.0.0", "--port", "9002"]
+    ports:
+      - "9002:9002"
 
   app:
     build: .
@@ -37,6 +48,11 @@
       BILLER_TIMEOUT_SECONDS: "10"
       # Set to true to demo hard case 5.
       SMS_PROVIDER_DOWN: ${SMS_PROVIDER_DOWN:-false}
+      ELECTROCO_BASE_URL: http://electroco-mock:9001
+      TOPUPNET_BASE_URL: http://topupnet-mock:9002
+      ELECTROCO_SECRET: dev-secret
+      TOPUPNET_CALLBACK_SECRET: dev-callback-secret
+      BILLER_TIMEOUT_SECONDS: "10"
     depends_on:
       db:
         condition: service_healthy
@@ -109,3 +125,5 @@
 
 volumes:
   pgdata:
+      topupnet-mock:
+        condition: service_started
