@@ -1,6 +1,8 @@
 from decimal import Decimal
+
 import pytest
-from app.wallet.service import WalletService, InsufficientFunds
+
+from app.wallet.service import InsufficientFunds, WalletService
 
 
 def test_top_up_increases_available():

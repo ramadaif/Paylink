@@ -1,16 +1,18 @@
 from decimal import Decimal
+
 import pytest
-from app.fraud.chain import PaymentContext, FraudRejected, build_default_chain
+
+from app.fraud.chain import FraudRejected, PaymentContext, build_default_chain
 
 
 def ctx(**overrides):
-    base = dict(
-        amount=Decimal("352.50"),
-        account_status="active",
-        verification_level="basic",
-        spent_today=Decimal("0.00"),
-        payments_last_minute=0,
-    )
+    base = {
+        "amount": Decimal("352.50"),
+        "account_status": "active",
+        "verification_level": "basic",
+        "spent_today": Decimal("0.00"),
+        "payments_last_minute": 0,
+    }
     base.update(overrides)
     return PaymentContext(**base)
 

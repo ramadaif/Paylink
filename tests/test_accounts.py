@@ -1,5 +1,6 @@
 import pytest
-from app.wallet.accounts import AccountService, AccountBlocked
+
+from app.wallet.accounts import AccountBlocked, AccountService
 
 
 def test_new_customer_is_basic_and_active():

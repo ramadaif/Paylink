@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Callable, Protocol
+from typing import Protocol
 
-from app.fraud.chain import FraudCheck, FraudRejected, PaymentContext, build_default_chain
+from app.fraud.chain import (
+    FraudCheck,
+    FraudRejected,
+    PaymentContext,
+    build_default_chain,
+)
 from app.payments.state import Payment
 from app.wallet.accounts import AccountService
 from app.wallet.service import InsufficientFunds, WalletService

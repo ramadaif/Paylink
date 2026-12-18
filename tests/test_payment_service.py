@@ -1,10 +1,9 @@
 import threading
 import time
-from datetime import datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
-from app.payments.service import PaymentService, BillerResult, PAID, REFUSED, TIMEOUT
+from app.payments.service import PAID, REFUSED, TIMEOUT, BillerResult, PaymentService
 from app.wallet.accounts import AccountService
 from app.wallet.service import WalletService
 

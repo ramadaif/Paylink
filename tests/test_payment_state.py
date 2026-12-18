@@ -1,6 +1,8 @@
 from decimal import Decimal
+
 import pytest
-from app.payments.state import Payment, InvalidTransition
+
+from app.payments.state import InvalidTransition, Payment
 
 EVENTS = [
     "funds_held", "reject", "send_to_biller",
@@ -42,7 +44,7 @@ def payment_in(state_name: str) -> Payment:
 
 
 def test_new_payment_starts_initiated():
-    assert Payment("p1", Decimal("10")).state_name == "Initiated"
+    assert Payment("p1", Decimal(10)).state_name == "Initiated"
 
 
 @pytest.mark.parametrize("state", PATH_TO.keys())
