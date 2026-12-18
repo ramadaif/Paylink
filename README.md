@@ -3,7 +3,7 @@
 PayLink is a bill-payment and digital wallet backend developed as a Year Work Project. It allows customers to pay utility bills, including electricity, water, mobile top-ups, and internet services, using their digital wallet.
 
 The system integrates with multiple biller providers, calculates service fees and agent commissions, processes payments, handles asynchronous payment updates, and supports payment reconciliation and notifications.
-**Status:** Phase 2 (Mahmoud Elsonbaty  - Billers and Reconciliation). Simple implementation.
+
 
 ## Tech Stack
 
