@@ -1,13 +1,13 @@
 ﻿
 from __future__ import annotations
-from decimal import Decimal, InvalidOperation
-from fastapi import FastAPI, Request, Response
+
 import asyncio
 import os
 import random
 import xml.etree.ElementTree as ET
+from decimal import Decimal, InvalidOperation
 
-
+from fastapi import FastAPI, Request, Response
 
 app = FastAPI(title="AquaCo Mock (SOAP/XML)")
 
