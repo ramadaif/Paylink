@@ -1,18 +1,18 @@
 ﻿
 from __future__ import annotations
-
+from decimal import Decimal, InvalidOperation
+from fastapi import FastAPI, Request, Response
 import asyncio
 import os
 import random
 import xml.etree.ElementTree as ET
-from decimal import Decimal, InvalidOperation
 
-from fastapi import FastAPI, Request, Response
+
 
 app = FastAPI(title="AquaCo Mock (SOAP/XML)")
 
 
-# AquaCo bill numbers and their amounts.
+
 _BILLS: dict[str, Decimal] = {
     "W-1001": Decimal("150.00"),
     "W-1002": Decimal("80.00"),
@@ -100,7 +100,7 @@ async def pay(request: Request):
     reference = root.findtext(".//Reference") or ""
     bill_number = root.findtext(".//BillNumber")
 
-    # Return the previous result for duplicate requests.
+    
     if reference in _PAYMENTS:
         return Response(
             content=_PAYMENTS[reference],

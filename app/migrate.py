@@ -1,8 +1,7 @@
-
 import logging
+import psycopg
 from pathlib import Path
 
-import psycopg
 
 logger = logging.getLogger(__name__)
 
