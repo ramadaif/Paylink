@@ -1,4 +1,4 @@
-"""Tests for the four Member 1 fixes approved in Phase 2."""
+﻿"""Tests for the four Member 1 fixes approved in Phase 2."""
 
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.api import wallet_payments
 from app.main import app
-from app.payments.service import PAID, TIMEOUT, BillerResult, PaymentService
+from app.payments.wallet_service import PAID, TIMEOUT, BillerResult, PaymentService
 from app.wallet.accounts import AccountService
 from app.wallet.service import WalletService
 

@@ -1,6 +1,8 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
 
 jobs:
   build-lint-test:
@@ -14,7 +16,43 @@ jobs:
         run: pip install -r requirements.txt
       - name: Lint
         run: ruff check .
-      - name: Test
-        run: pytest
+      - name: Test with coverage
+        run: pytest --cov=app --cov-report=term-missing --cov-fail-under=70
       - name: Build Docker image
         run: docker build -t paylink-app .
+
+  deploy:
+    needs: build-lint-test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: Keep the current image as the rollback copy
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Continue"
+          docker tag paylink-app:latest paylink-app:previous
+          exit 0
+      - name: Deploy the stack
+        shell: powershell
+        run: docker compose up -d --build
+      - name: Health check
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Continue"
+          for ($i = 0; $i -lt 30; $i++) {
+            try {
+              $r = Invoke-RestMethod http://localhost:8000/health
+              if ($r.status -eq "ok") { Write-Host "App is healthy"; exit 0 }
+            } catch {}
+            Start-Sleep -Seconds 2
+          }
+          Write-Host "Health check failed"
+          exit 1
+      - name: Roll back if the health check failed
+        if: failure()
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Continue"
+          docker tag paylink-app:previous paylink-app:latest
+          docker compose up -d --no-build

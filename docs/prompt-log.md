@@ -1,4 +1,4 @@
-//first prompt
+﻿//first prompt
 Write all posible Non-functional Requirements with this structure
 For each NFR:
 * Give it an ID.
@@ -59,3 +59,13 @@ Add FraudConfigStore so an admin can change fraud limits at runtime without rede
 
 // tenth prompt (Phase 2)
 Write Member 1 documentation only: ADR 003 about choosing the State pattern for the payment life cycle and Chain of Responsibility for fraud checks, plus one pattern note for each. Follow the format of the ADRs and pattern notes already on the feature/adr branch. Use a distinct filename for ADR 003 because another branch already has 003-data-ownership.md. Do not change any code or tests.
+
+## Member 3 prompt log (fees, notifications, RabbitMQ, pipeline, migrations)
+
+| Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
+|---|---|---|---|---|---|---|
+| 2026-12-17 | Member 3 | Fees (Strategy pattern) | Claude | "Implement FixedFee, PercentageFee and TieredFee fee strategies for electricity/water, mobile and internet, with all business numbers in config and money as Decimal." | Generated the three strategy classes and the fee/commission service; wrote whole-number amounts as `Decimal("200")`. | Partly accepted: `ruff` rejected `Decimal("200")` with FURB157. Changed whole numbers to `Decimal(200)`. Kept Decimal everywhere so money is never float. |
+| 2026-12-17 | Member 3 | Notifications (Observer pattern) | Claude | "Write SMS and Push notification providers with 1 attempt plus 3 retries, status 'undelivered' after that, and make sure a notification failure never stops the payment." | Generated `template.py`, `service.py` and tests, but the import line named a module that did not match the file I created (`template.py`). Pytest failed at import. | Fixed the import to `from app.notifications import template`; the 6 tests then passed. Lesson: the import name must match the real file name exactly. |
+| 2026-12-17 | Member 3 | RabbitMQ / message broker | Claude | "Publish payment events to RabbitMQ and consume them in the background in FastAPI, reconnecting if the connection drops." | First suggested aio-pika, the async client, with an asyncio consumer. | Rejected aio-pika and chose pika because it is simpler to run in a background thread and easier to explain line by line. Verified "SMS to sara" and "Push to sara" log lines in Docker. |
+| 2026-12-17 | Member 3 | CI/CD pipeline | Claude | "Create a GitHub Actions workflow: ruff, pytest with `--cov=app --cov-fail-under=70`, docker build, and a deploy job on main that tags the previous image, rebuilds, health-checks /health and rolls back on failure." | Wrote the workflow with the coverage gate, but `requirements.txt` did not include `pytest-cov`. It worked on my laptop only because pytest-cov was already installed there, so the first CI run failed. | Added `pytest-cov` to `requirements.txt`; the pipeline passed with 79% coverage. Lesson: CI installs only what is listed in requirements.txt. |
+| 2026-12-17 | Member 3 | Migrations (SQL runner) | Claude | "Write `app/migrate.py` to apply every `.sql` file in `migrations/` once, track them in `schema_migrations`, and call it from the FastAPI lifespan." | While pasting, the `app/main.py` code ended up inside `app/migrate.py`, so `ruff` reported "Module app.migrate imports itself". | Restored `app/migrate.py` to only the migration runner and kept the lifespan call in `app/main.py`. Ruff is clean and the 10 tests pass. |

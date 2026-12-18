@@ -46,7 +46,7 @@ talk to each other. Two forces pull in different directions:
   Payment Processing -> Fraud Checks -> Fees -> Wallet -> Biller Integration.
 - Asynchronous events through the broker for side effects:
   Payment Processing publishes `PaymentCompleted`, `PaymentFailed` and
-  `PaymentUnknown`; Notifications and Reconciliation subscribe.
+  `PaymentUnknown`; Notifications and Reconciliat\ion subscribe.
 
 ## Decision
 
